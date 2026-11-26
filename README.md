@@ -1,5 +1,9 @@
 # OPENco. — an AI Company Operating System
 
+[![CI](https://github.com/innotelinc/opencompany/actions/workflows/ci.yml/badge.svg)](https://github.com/innotelinc/opencompany/actions/workflows/ci.yml)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-brightgreen.svg)](LICENSE)
+
+
 AI employees run authorized work. The human owner sets direction, budget and
 approval boundaries, then returns to results, an operating report and a short
 list of decisions.
@@ -272,3 +276,14 @@ party is still an owner approval at any amount.
 Playwright is optional: `npm i -D playwright && npx playwright install chromium`,
 then set `OPENCOMPANY_BROWSER_ENABLED=1`. Browser sessions run only inside the
 employee workspace and are disabled by default.
+
+## Why OPENco.
+
+| Problem | OPENco. answer |
+| --- | --- |
+| Fragmented tooling around this job | OPENco. owns the AgentOps responsibility as one surface |
+| Ad-hoc configuration and drift | Declarative setup, one identity, one secrets store |
+
+## Platform stack
+
+OPENco. is the **AgentOps** platform in the [**Innotel Platform Stack**](https://github.com/innotelinc/innotel-platform-stack) — the canonical single-responsibility architecture where Authentik owns identity, Cerulean Vault owns secrets, Cerulean owns trust, ONYX owns storage, Magnate owns revenue, and NPM Edge owns the edge. See [docs/stack.md](docs/stack.md) for this platform's owns/consumes boundaries.
