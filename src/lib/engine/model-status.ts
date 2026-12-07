@@ -52,6 +52,30 @@ export function describeModelStatus(health: ModelHealth): string {
   }
 }
 
+/**
+ * The order dispatch tries models in.
+ *
+ * The owner's choice stays first, but a route the last check proved gone is
+ * skipped instead of spending a request on a `404`. An answer older than
+ * `ttlMs` is not evidence: the route may have come back. Nothing is skipped
+ * when that would leave no model at all, so a run still surfaces the gateway's
+ * answer instead of failing with an empty list.
+ */
+export function orderDispatchModels(
+  models: readonly string[],
+  health: Record<string, ModelHealth>,
+  ttlMs: number,
+  now = Date.now(),
+): string[] {
+  const fresh = models.filter((model) => {
+    const entry = health[model];
+    if (!entry || !isUnusable(entry.status)) return true;
+    const at = Date.parse(entry.at);
+    return !Number.isFinite(at) || now - at > ttlMs;
+  });
+  return fresh.length ? fresh : [...models];
+}
+
 /** The cheapest-looking routes of a provider: what a liveness check tries first. */
 export function sampleModels(models: readonly string[], count = 3): string[] {
   const cheap = /(flash|mini|lite|small|haiku|nano|instant)/i;
@@ -79,6 +103,7 @@ export interface ProviderRoutes {
 
 /**
  * Drop the routes a check proved cannot answer.
+ *
  *
  * A route is hidden when it was probed and the gateway said it is gone (`404`)
  * or was never configured (`503`). Quota (`429`) and credit (`401`/`402`) answers

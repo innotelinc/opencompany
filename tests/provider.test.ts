@@ -11,7 +11,7 @@ import {
   setProviderModel,
 } from "../src/lib/domain/provider";
 import { groupGatewayModels } from "../src/lib/engine/gateway-models";
-import { classifyModelStatus, splitProvidersByHealth } from "../src/lib/engine/model-status";
+import { classifyModelStatus, orderDispatchModels, splitProvidersByHealth } from "../src/lib/engine/model-status";
 import type { ModelHealth } from "../src/lib/engine/model-status";
 import { getStoredModelHealth, recordModelHealth } from "../src/lib/engine/model-health";
 import { seedCompany } from "../scripts/seed";
@@ -144,6 +144,30 @@ test("a provider whose every checked route failed is dropped, unchecked siblings
   assert.deepEqual(visible.map((provider) => provider.id), ["codex"]);
   // An unchecked provider is still offered.
   assert.equal(visible[0].label, "Codex (direct)");
+});
+
+test("dispatch skips a freshly dead route, and keeps every route rather than run none", () => {
+  const now = Date.parse("2026-12-07T18:00:00Z");
+  const health: Record<string, ModelHealth> = {
+    "codex/a": checked("codex/a", "dead", "not available in the active live catalog"),
+    "codex/b": checked("codex/b", "busy", "quota"),
+    "codex/c": checked("codex/c", "dead", "not available in the active live catalog"),
+    "codex/d": checked("codex/d", "unavailable", "bridge is not configured"),
+  };
+  // codex/c's answer is an hour old, past the ten-minute window, so it may be back.
+  health["codex/c"] = { ...health["codex/c"], at: "2026-12-07T17:00:00Z" };
+  const ttl = 10 * 60 * 1000;
+
+  assert.deepEqual(orderDispatchModels(["codex/a", "codex/b", "codex/c"], health, ttl, now), [
+    "codex/b",
+    "codex/c",
+  ]);
+  // A quota answer keeps its turn: the window resets on its own.
+  assert.deepEqual(orderDispatchModels(["codex/b", "nodead/route"], health, ttl, now), ["codex/b", "nodead/route"]);
+  // If every route is gone, dispatch still tries them so the gateway's answer is seen.
+  assert.deepEqual(orderDispatchModels(["codex/a", "codex/d"], health, ttl, now), ["codex/a", "codex/d"]);
+  // Without any recorded answer nothing is skipped.
+  assert.deepEqual(orderDispatchModels(["codex/a", "codex/b"], {}, ttl, now), ["codex/a", "codex/b"]);
 });
 
 test("the gateway's answer decides what a route is", () => {

@@ -13,6 +13,9 @@ import { describeModelStatus, splitProvidersByHealth, type ModelHealth } from "@
  * listing routes that answer 404 or 503, so a check asks each provider for one
  * token and the routes that cannot answer are dropped from the picker.
  */
+/** How many dropped providers the note names before counting the rest. */
+const HIDDEN_SHOWN = 6;
+
 export function ProviderPicker({
   providers,
   health,
@@ -164,12 +167,13 @@ export function ProviderPicker({
       {hidden.length ? (
         <p className="tiny faint" style={{ margin: 0 }}>
           Not offered, because a one-token check did not get an answer:{" "}
-          {hidden.slice(0, 6).map((entry, index) => (
+          {hidden.slice(0, HIDDEN_SHOWN).map((entry, index) => (
             <span key={entry.id}>
               {index ? " · " : ""}
               <span className="mono tiny">{entry.id}</span> ({entry.reason.slice(0, 90)})
             </span>
           ))}
+          {hidden.length > HIDDEN_SHOWN ? <> · +{hidden.length - HIDDEN_SHOWN} more</> : null}
         </p>
       ) : null}
       {message ? <span className="tiny faint">{message}</span> : null}

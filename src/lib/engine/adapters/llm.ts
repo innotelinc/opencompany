@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { getConfig } from "@/lib/config";
 import { getProviderModel } from "@/lib/domain/provider";
+import { getStoredModelHealth, LIVENESS_TTL_MS } from "@/lib/engine/model-health";
+import { orderDispatchModels } from "@/lib/engine/model-status";
 import { browserAvailability, openBrowserSession } from "@/lib/computers/browser";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
@@ -331,9 +333,14 @@ async function callModel(
     );
   }
   // The owner's gateway choice comes first; the configured model and its
-  // fallbacks stay behind it so a run still has somewhere to go.
-  const models = [getProviderModel(companyId), config.model, ...config.modelFallbacks].filter(
-    (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
+  // fallbacks stay behind it so a run still has somewhere to go. A route the
+  // last check proved gone is skipped rather than spending a request on a 404.
+  const models = orderDispatchModels(
+    [getProviderModel(companyId), config.model, ...config.modelFallbacks].filter(
+      (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
+    ),
+    getStoredModelHealth(companyId),
+    LIVENESS_TTL_MS,
   );
   let lastError = "Model provider returned no usable message.";
   let authError: string | null = null;
