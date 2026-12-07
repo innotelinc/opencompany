@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getConfig } from "@/lib/config";
+import { getProviderModel } from "@/lib/domain/provider";
 import { browserAvailability, openBrowserSession } from "@/lib/computers/browser";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
@@ -32,6 +33,32 @@ function cooldownMsFrom(body: string, retryAfter: string | null): number {
     if (Number.isFinite(at)) return Math.max(0, at - Date.now());
   }
   return 0;
+}
+
+/**
+ * A fault the provider will keep repeating: an invalid key, an expired gateway
+ * connection, or a model the gateway no longer serves.
+ *
+ * It is not a cooldown. No window of waiting makes it a success, so dispatch
+ * holds until the owner chooses a working model.
+ */
+export class ProviderAuthError extends ProviderUnavailableError {
+  /** The model that was rejected last. */
+  readonly model: string;
+
+  constructor(message: string, model = "") {
+    super(message, 0);
+    this.name = "ProviderAuthError";
+    this.model = model;
+  }
+}
+
+/** A 401/403, or a body that says the credential is invalid or has expired. */
+function authFailure(status: number, body: string): boolean {
+  if (status === 401 || status === 403) return true;
+  return /invalid[_ -]?api[_ -]?key|authentication (?:expired|failed)|unauthori[sz]ed|reconnect in the dashboard/i.test(
+    body,
+  );
 }
 
 export class RunStoppedError extends Error {
@@ -291,17 +318,25 @@ function systemPrompt(input: AgentRunInput): string {
     .join("\n\n");
 }
 
-async function callModel(messages: ChatMessage[], tools: Record<string, unknown>[], signal: AbortSignal) {
+async function callModel(
+  messages: ChatMessage[],
+  tools: Record<string, unknown>[],
+  signal: AbortSignal,
+  companyId: string,
+) {
   const config = getConfig();
   if (!config.openai.apiKey) {
     throw new ProviderUnavailableError(
       "No model credential is configured. Set OPENAI_API_KEY (and OPENAI_BASE_URL for an OpenAI-compatible provider) or use the deterministic backend.",
     );
   }
-  const models = [config.model, ...config.modelFallbacks].filter(
-    (model, index, all) => Boolean(model) && all.indexOf(model) === index,
+  // The owner's gateway choice comes first; the configured model and its
+  // fallbacks stay behind it so a run still has somewhere to go.
+  const models = [getProviderModel(companyId), config.model, ...config.modelFallbacks].filter(
+    (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
   );
   let lastError = "Model provider returned no usable message.";
+  let authError: string | null = null;
   let cooldownMs = 0;
   for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -336,6 +371,16 @@ async function callModel(messages: ChatMessage[], tools: Record<string, unknown>
         const body = await response.text().catch(() => "");
         lastError = `Model provider returned ${response.status} for ${model}: ${body.slice(0, 300) || response.statusText}`;
         const wait = cooldownMsFrom(body, response.headers.get("retry-after"));
+        // A rejected credential or a retired route never succeeds on a retry:
+        // remember it, try the next configured model, and surface it as a
+        // configuration fault instead of cooling down forever.
+        if (authFailure(response.status, body)) {
+          authError = lastError;
+          break;
+        }
+        // An unknown model or a bad request is not a cooldown either. Move on to
+        // the next model rather than repeating the same rejection.
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) break;
         // Rate limits and gateway errors are transient; try the next model, and
         // remember the cooldown so the worker can wait it out.
         if (response.status === 429 || response.status >= 500) {
@@ -372,6 +417,12 @@ async function callModel(messages: ChatMessage[], tools: Record<string, unknown>
       };
     }
   }
+  if (authError) {
+    throw new ProviderAuthError(
+      `${authError} (models tried: ${models.join(", ")}). Choose a working model from the gateway in Administration → Model provider.`,
+      models[models.length - 1] ?? "",
+    );
+  }
   throw new ProviderUnavailableError(`${lastError} (models tried: ${models.join(", ")})`, cooldownMs);
 }
 
@@ -404,7 +455,7 @@ export class LlmBackend implements AgentBackend {
       }, 120_000);
       let response;
       try {
-        response = await callModel(messages, tools, controller.signal);
+        response = await callModel(messages, tools, controller.signal, input.task.companyId);
       } catch (error) {
         // Our own ceiling fired: a slow or cooling provider is infrastructure,
         // not a failed employee. Surface it as an outage so the worker backs off

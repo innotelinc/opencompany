@@ -12,13 +12,15 @@ import {
 import { budgetSnapshot, quarterReview } from "@/lib/domain/budget";
 import { getPolicies } from "@/lib/domain/repo";
 import { workerStatus } from "@/lib/domain/ops";
-import { getProviderHealth } from "@/lib/domain/provider";
+import { getProviderHealth, getProviderModel } from "@/lib/domain/provider";
+import { listGatewayProviders } from "@/lib/engine/gateway-models";
 import { ALL_CHECKS, checkDescription } from "@/lib/engine/checks";
 import { Badge, Empty, Panel, relativeTime } from "@/components/ui";
 import { ActionButton, RoutineForm } from "@/components/OwnerConsole";
 import { BudgetSettings, DeploymentUpdateButton, QuarterReview, SiteProbeButton, SpendHistory } from "@/components/BudgetControls";
 import { SessionList } from "@/components/SessionList";
 import { PasswordForm } from "@/components/PasswordForm";
+import { ProviderPicker } from "@/components/ProviderPicker";
 import { listMemberSessions } from "@/lib/auth";
 import { spendAnalytics } from "@/lib/domain/analytics";
 import { lastProbe, publicSiteUrl } from "@/lib/public-site/uptime";
@@ -44,6 +46,8 @@ export default async function AdministrationPage() {
   const routines = listRoutines(company.id);
   const worker = workerStatus();
   const provider = getProviderHealth(company.id);
+  const selectedModel = getProviderModel(company.id) ?? config.model;
+  const catalogue = await listGatewayProviders(selectedModel);
   const unknown = listTasks(company.id).filter((task) => task.status === "blocked");
   const siteProbe = lastProbe(company.id);
   const feed = await deploymentFeed();
@@ -94,34 +98,55 @@ export default async function AdministrationPage() {
 
         <Panel title="Model provider" hint="Gateway health">
           <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-            <Badge tone={provider.coolingDown ? "warn" : provider.consecutiveOutages > 0 ? "info" : "ok"}>
-              {provider.coolingDown
-                ? `cooling down · ${provider.cooldownSeconds}s`
-                : provider.consecutiveOutages > 0
-                  ? "recovered"
-                  : "healthy"}
+            <Badge
+              tone={
+                provider.needsAttention ? "bad" : provider.coolingDown ? "warn" : provider.consecutiveOutages > 0 ? "info" : "ok"
+              }
+            >
+              {provider.needsAttention
+                ? "needs attention"
+                : provider.coolingDown
+                  ? `cooling down · ${provider.cooldownSeconds}s`
+                  : provider.consecutiveOutages > 0
+                    ? "recovered"
+                    : "healthy"}
             </Badge>
             {provider.consecutiveOutages > 0 ? (
-              <span className="tiny faint">{provider.consecutiveOutages} outage(s) since the last successful run</span>
+              <span className="tiny faint">{provider.consecutiveOutages} fault(s) since the last successful run</span>
             ) : null}
           </div>
           <dl className="kv">
+            <dt>Model</dt>
+            <dd className="mono tiny">{selectedModel}</dd>
             <dt>Dispatch</dt>
             <dd>
-              {provider.coolingDown
-                ? `Paused until ${provider.cooldownUntil ? new Date(provider.cooldownUntil).toLocaleTimeString() : "the cooldown expires"}`
-                : "Running normally"}
+              {provider.needsAttention
+                ? "Held until a working model is chosen below"
+                : provider.coolingDown
+                  ? `Paused until ${provider.cooldownUntil ? new Date(provider.cooldownUntil).toLocaleTimeString() : "the cooldown expires"}`
+                  : "Running normally"}
             </dd>
-            <dt>Last outage</dt>
+            <dt>Last fault</dt>
             <dd>{provider.lastOutageAt ? relativeTime(provider.lastOutageAt) : "none recorded"}</dd>
             <dt>Reason</dt>
             <dd className="mono tiny" style={{ wordBreak: "break-word" }}>
-              {provider.lastOutageReason ?? "—"}
+              {provider.attentionReason ?? provider.lastOutageReason ?? "—"}
             </dd>
           </dl>
+          <div className="hr" />
+          <p className="small" style={{ margin: "0 0 8px" }}>
+            Choose a provider and model from the gateway&apos;s live catalogue.
+          </p>
+          <ProviderPicker
+            providers={catalogue.providers}
+            selected={selectedModel}
+            baseUrl={catalogue.baseUrl}
+            catalogueError={catalogue.error}
+          />
           <p className="tiny faint" style={{ marginTop: 10 }}>
-            A cooling provider is infrastructure, not a failed employee: the worker waits out the window the provider asked
-            for instead of spending a task&apos;s attempts, and the employee returns to idle.
+            A rate limit or a 5xx is a cooling provider: the worker waits out the window the provider asked for and the
+            employee returns to idle. A 401 or a retired model never succeeds on a retry, so dispatch stays held and the
+            owner chooses a working model here instead of the worker repeating the same rejection.
           </p>
         </Panel>
 

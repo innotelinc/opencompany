@@ -52,7 +52,7 @@ import {
 const PUBLIC_SITE_DELIVERABLE_NAME = "OPENco. public site";
 import { budgetSnapshot, canDispatch, recordSimulatedUsage, reserveEstimate, settleRunUsage } from "@/lib/domain/budget";
 import { proposeDecision } from "@/lib/domain/decisions";
-import { clearProviderOutage, getProviderHealth, recordProviderOutage } from "@/lib/domain/provider";
+import { clearProviderOutage, getProviderHealth, recordProviderAuthFailure, recordProviderOutage } from "@/lib/domain/provider";
 import { evaluateAction } from "@/lib/policy";
 import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
 import { ComputerBusyError, EmployeeWorkspace } from "@/lib/computers/workspace";
@@ -60,7 +60,7 @@ import { persistFiles, readArtifactFiles } from "@/lib/engine/artifacts";
 import { checkPublicSite } from "@/lib/public-site/uptime";
 import { ALL_CHECKS, checksPassed, runChecks } from "@/lib/engine/checks";
 import { DeterministicBackend } from "@/lib/engine/adapters/deterministic";
-import { LlmBackend, ProviderUnavailableError, RunStoppedError } from "@/lib/engine/adapters/llm";
+import { LlmBackend, ProviderAuthError, ProviderUnavailableError, RunStoppedError } from "@/lib/engine/adapters/llm";
 import { OpenMausBackend } from "@/lib/integrations/openmaus";
 import { approvedExternalActions, executeExternalAction, recoverStaleExternalActions } from "@/lib/engine/external";
 import { deploymentTargetLabel } from "@/lib/engine/deploy-target";
@@ -423,9 +423,11 @@ export async function dispatchNextTask(
   const company = getCompany(companyId);
   if (!company || company.haltedAt) return false;
   const policies = getPolicies(companyId);
-  // The provider told us to wait (cooldown, gateway outage). Hold dispatch until
-  // then instead of re-burning the same attempts inside the cooldown window.
-  if (getProviderHealth(companyId).coolingDown) return false;
+  // The provider told us to wait (cooldown, gateway outage), or the credential
+  // or model was rejected and only the owner can fix it. Either way, hold
+  // dispatch instead of re-burning the same attempts in a loop.
+  const health = getProviderHealth(companyId);
+  if (health.coolingDown || health.needsAttention) return false;
 
   for (const task of listReadyTasks(companyId)) {
     if (!task.assigneeId) {
@@ -884,6 +886,24 @@ function handleRunFailure(input: {
       taskId: task.id,
     });
     result.blocked.push(task.id);
+    return;
+  }
+
+  if (input.error instanceof ProviderAuthError) {
+    finishRun(companyId, run.id, "failed", { error: message });
+    // A rejected credential or a model the gateway retired is not a cooldown:
+    // waiting repeats the same 401. Hold dispatch and tell the owner exactly
+    // where to pick a working model.
+    recordProviderAuthFailure({ companyId, reason: message });
+    updateTask(companyId, task.id, { status: "pending", blockedReason: null });
+    setEmployeeStatus(companyId, employee.id, "idle");
+    recordActivity({
+      companyId,
+      actorType: "system",
+      type: "provider.needs_attention",
+      summary: `Provider rejected the model, so dispatch is held: ${message} Choose a working model in Administration → Model provider.`,
+      taskId: task.id,
+    });
     return;
   }
 

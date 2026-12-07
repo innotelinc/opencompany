@@ -239,6 +239,23 @@ browser or the logs. Live runs record real token counts in `task_runs`; approval
 budget reservations, required checks and independent review run exactly as they do
 in deterministic mode.
 
+The gateway retires routes without notice. Its old `agy/…` antigravity models were
+removed once their OAuth connections expired, and a run pinned to one answers 401
+`invalid_api_key` forever. Two rules follow from that:
+
+- **No stale defaults.** `OPENCOMPANY_MODEL_FALLBACKS` is empty unless an operator
+  names real models. The old `agy/…` defaults were removed from the code.
+- **A rejected credential is not a cooldown.** Rate limits and 5xx answers cool the
+  provider and dispatch waits out the window. A 401/403, an invalid key or a model
+  the gateway no longer serves records `provider.needs_attention` instead: no
+  cooldown is written and dispatch holds until the owner chooses a working model.
+
+Choose one from the gateway's live catalogue in **Administration → Model provider**.
+The picker reads `/v1/models`, lists chat providers only, and stores the choice as
+the `provider.model` policy; the next run uses it without a redeploy. Saving clears
+the attention state. A provider/model saved are also shown on the dashboard banner
+while dispatch is held.
+
 If a live deliverable fails its checks it becomes `blocked` with the failing check
 name and is never silently accepted. Retry it after fixing the prompt or input with
 `npx tsx scripts/retry-blocked.ts`; the owner can approve the newest proposed plan

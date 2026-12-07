@@ -69,7 +69,16 @@ export default async function BoardroomPage() {
         </div>
       ) : null}
 
-      {dash.provider.coolingDown ? (
+      {dash.provider.needsAttention ? (
+        <div className="banner info">
+          <span>
+            <strong>Model provider needs attention.</strong> Dispatch is held:{" "}
+            {dash.provider.attentionReason ?? "the provider rejected the credential or model"}. Choose a working gateway
+            model and work resumes; nothing failed and no attempt was spent.
+          </span>
+          <Link href="/admin" className="small">Choose a model →</Link>
+        </div>
+      ) : dash.provider.coolingDown ? (
         <div className="banner info">
           <span>
             <strong>Model provider cooling down.</strong> Dispatch resumes in {dash.provider.cooldownSeconds}s

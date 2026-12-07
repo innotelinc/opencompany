@@ -23,7 +23,11 @@ export function getConfig() {
     companySlug: process.env.OPENCOMPANY_COMPANY_SLUG ?? "northwind-studio",
     agentBackend: (process.env.OPENCOMPANY_AGENT_BACKEND ?? "deterministic").toLowerCase(),
     model: process.env.OPENCOMPANY_MODEL ?? "gpt-4.1-mini",
-    modelFallbacks: (process.env.OPENCOMPANY_MODEL_FALLBACKS ?? "agy/gemini-3-flash,agy/gemini-3.5-flash-lite")
+    // Empty by default. The gateway retires model routes (its old `agy/…`
+    // antigravity connections expired), and a stale fallback is retried on
+    // every run. Name fallbacks explicitly, or choose a model in
+    // Administration → Model provider so the gateway catalogue is the source.
+    modelFallbacks: (process.env.OPENCOMPANY_MODEL_FALLBACKS ?? "")
       .split(",")
       .map((model) => model.trim())
       .filter(Boolean),
