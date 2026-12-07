@@ -265,7 +265,10 @@ then drops the providers that answered 404/503 at every sampled route. Quota and
 credit answers keep the route and are labelled instead, because those windows
 reset on their own. Saving a model probes it first: 404/503 is refused, 429/401/402
 is saved with the warning, so the owner sees the real reason rather than a silent
-fault loop.
+fault loop. Dispatch applies the same answers: a route a check proved gone is
+skipped while the answer is fresh, so a run moves to the next configured model
+instead of spending its first request on a 404. If every route is gone the run
+still tries them, so the gateway's own answer is what the owner sees.
 
 If a live deliverable fails its checks it becomes `blocked` with the failing check
 name and is never silently accepted. Retry it after fixing the prompt or input with
