@@ -80,11 +80,15 @@ export interface ProviderRoutes {
 /**
  * Drop the routes a check proved cannot answer.
  *
- * A route is hidden only when it was probed and the gateway said it is gone
- * (`404`) or was never configured (`503`). Quota (`429`) and credit (`401`/`402`)
- * answers keep the route: those windows reset, and hiding a provider over them
- * would make a working gateway look empty. The selected model is never hidden,
- * so the picker cannot open on a blank selection.
+ * A route is hidden when it was probed and the gateway said it is gone (`404`)
+ * or was never configured (`503`). Quota (`429`) and credit (`401`/`402`) answers
+ * keep the route: those windows reset, and hiding a provider over them would make
+ * a working gateway look empty. A provider is dropped when every route the check
+ * tried failed, even if it offers models nobody tried yet: that is the case the
+ * catalogue keeps listing (110 Devin routes behind an unconfigured bridge).
+ * Routes nobody checked are not evidence either way, so an unchecked provider
+ * stays offered. The selected model is never hidden, so the picker cannot open
+ * on a blank selection.
  */
 export function splitProvidersByHealth<P extends ProviderRoutes>(
   providers: readonly P[],
@@ -94,23 +98,26 @@ export function splitProvidersByHealth<P extends ProviderRoutes>(
   const visible: P[] = [];
   const hidden: HiddenProvider[] = [];
   for (const provider of providers) {
+    const keepsSelected = Boolean(selected && provider.models.includes(selected));
+    const probed = provider.models
+      .map((model) => health[model])
+      .filter((entry): entry is ModelHealth => Boolean(entry));
     const models = provider.models.filter((model) => {
       if (model === selected) return true;
       const status = health[model]?.status;
       return !status || !isUnusable(status);
     });
-    if (models.length > 0) {
-      visible.push(models.length === provider.models.length ? provider : { ...provider, models });
+
+    if (!keepsSelected && (models.length === 0 || (probed.length > 0 && probed.every((entry) => isUnusable(entry.status))))) {
+      hidden.push({
+        id: provider.id,
+        label: provider.label,
+        reason: probed[0]?.detail ?? "no route answered the check",
+      });
       continue;
     }
-    const probed = provider.models
-      .map((model) => health[model])
-      .filter((entry): entry is ModelHealth => Boolean(entry));
-    hidden.push({
-      id: provider.id,
-      label: provider.label,
-      reason: probed[0]?.detail ?? "no route answered the check",
-    });
+
+    visible.push(models.length === provider.models.length ? provider : { ...provider, models });
   }
   return { visible, hidden };
 }

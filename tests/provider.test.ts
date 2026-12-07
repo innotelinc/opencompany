@@ -132,6 +132,20 @@ test("a route the gateway says is gone is dropped, while quota and credits stay 
   assert.deepEqual(visible.find((provider) => provider.id === "cf")!.models, ["cf/@cf/zai-org/glm-4.7-flash"]);
 });
 
+test("a provider whose every checked route failed is dropped, unchecked siblings or not", () => {
+  const providers = groupGatewayModels(["dva/a", "dva/b", "dva/c", "dva/d", "codex/x"]);
+  const health: Record<string, ModelHealth> = {
+    "dva/a": checked("dva/a", "unavailable", "Devin agentic bridge is not configured"),
+    "dva/b": checked("dva/b", "unavailable", "Devin agentic bridge is not configured"),
+    "dva/c": checked("dva/c", "unavailable", "Devin agentic bridge is not configured"),
+  };
+  const { visible, hidden } = splitProvidersByHealth(providers, health);
+  assert.deepEqual(hidden.map((entry) => entry.id), ["dva"]);
+  assert.deepEqual(visible.map((provider) => provider.id), ["codex"]);
+  // An unchecked provider is still offered.
+  assert.equal(visible[0].label, "Codex (direct)");
+});
+
 test("the gateway's answer decides what a route is", () => {
   assert.equal(classifyModelStatus(200), "live");
   assert.equal(classifyModelStatus(404), "dead");
