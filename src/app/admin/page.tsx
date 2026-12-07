@@ -14,6 +14,7 @@ import { getPolicies } from "@/lib/domain/repo";
 import { workerStatus } from "@/lib/domain/ops";
 import { getProviderHealth, getProviderModel } from "@/lib/domain/provider";
 import { listGatewayProviders } from "@/lib/engine/gateway-models";
+import { getStoredModelHealth } from "@/lib/engine/model-health";
 import { ALL_CHECKS, checkDescription } from "@/lib/engine/checks";
 import { Badge, Empty, Panel, relativeTime } from "@/components/ui";
 import { ActionButton, RoutineForm } from "@/components/OwnerConsole";
@@ -48,6 +49,7 @@ export default async function AdministrationPage() {
   const provider = getProviderHealth(company.id);
   const selectedModel = getProviderModel(company.id) ?? config.model;
   const catalogue = await listGatewayProviders(selectedModel);
+  const modelHealth = getStoredModelHealth(company.id);
   const unknown = listTasks(company.id).filter((task) => task.status === "blocked");
   const siteProbe = lastProbe(company.id);
   const feed = await deploymentFeed();
@@ -139,6 +141,7 @@ export default async function AdministrationPage() {
           </p>
           <ProviderPicker
             providers={catalogue.providers}
+            health={modelHealth}
             selected={selectedModel}
             baseUrl={catalogue.baseUrl}
             catalogueError={catalogue.error}

@@ -11,6 +11,9 @@ import {
   setProviderModel,
 } from "../src/lib/domain/provider";
 import { groupGatewayModels } from "../src/lib/engine/gateway-models";
+import { classifyModelStatus, splitProvidersByHealth } from "../src/lib/engine/model-status";
+import type { ModelHealth } from "../src/lib/engine/model-status";
+import { getStoredModelHealth, recordModelHealth } from "../src/lib/engine/model-health";
 import { seedCompany } from "../scripts/seed";
 import { cleanup } from "./helpers";
 
@@ -88,4 +91,58 @@ test("the catalogue lists chat providers and leaves out image, speech and embedd
 test("a chosen model stays listed even when the filter would hide it", () => {
   const providers = groupGatewayModels(["gemini/gemini-2.5-flash"], "gemini/gemini-3.5-flash-lite");
   assert.deepEqual(providers[0].models, ["gemini/gemini-3.5-flash-lite", "gemini/gemini-2.5-flash"]);
+});
+
+const checked = (model: string, status: ModelHealth["status"], detail = ""): ModelHealth => ({
+  model,
+  status,
+  at: new Date().toISOString(),
+  detail,
+});
+
+test("a route the gateway says is gone is dropped, while quota and credits stay listed", () => {
+  const providers = groupGatewayModels(
+    [
+      "codex/gpt-6.2-sol",
+      "gemini/gemini-4-neon",
+      "gemini/gemini-3-pro",
+      "dva/glm-5",
+      "cf/@cf/zai-org/glm-4.7-flash",
+    ],
+    "gemini/gemini-4-neon",
+  );
+  const health: Record<string, ModelHealth> = {
+    "codex/gpt-6.2-sol": checked("codex/gpt-6.2-sol", "busy", "all accounts reached quota"),
+    "gemini/gemini-3-pro": checked("gemini/gemini-3-pro", "dead", "not available in the active live catalog"),
+    "dva/glm-5": checked("dva/glm-5", "unavailable", "Devin agentic bridge is not configured"),
+  };
+
+  const { visible, hidden } = splitProvidersByHealth(providers, health, "gemini/gemini-4-neon");
+  const ids = visible.map((provider) => provider.id);
+
+  // A quota answer comes back on its own, so the route stays.
+  assert.ok(ids.includes("codex"));
+  // An unconfigured bridge is never going to answer by itself.
+  assert.equal(ids.includes("dva"), false);
+  assert.deepEqual(hidden.map((entry) => entry.id), ["dva"]);
+  assert.match(hidden[0].reason, /not configured/);
+  // The dead sibling is gone; the selected route stays so the select is never blank.
+  assert.deepEqual(visible.find((provider) => provider.id === "gemini")!.models, ["gemini/gemini-4-neon"]);
+  // An unchecked provider is offered as-is.
+  assert.deepEqual(visible.find((provider) => provider.id === "cf")!.models, ["cf/@cf/zai-org/glm-4.7-flash"]);
+});
+
+test("the gateway's answer decides what a route is", () => {
+  assert.equal(classifyModelStatus(200), "live");
+  assert.equal(classifyModelStatus(404), "dead");
+  assert.equal(classifyModelStatus(401), "blocked");
+  assert.equal(classifyModelStatus(402), "blocked");
+  assert.equal(classifyModelStatus(429), "busy");
+  assert.equal(classifyModelStatus(503), "unavailable");
+  assert.equal(classifyModelStatus(500), "error");
+});
+
+test("a check result is kept with the company for the next page load", () => {
+  recordModelHealth(companyId, [checked("codex/gpt-6.2-sol", "busy", "quota")]);
+  assert.equal(getStoredModelHealth(companyId)["codex/gpt-6.2-sol"].status, "busy");
 });

@@ -256,6 +256,17 @@ the `provider.model` policy; the next run uses it without a redeploy. Saving cle
 the attention state. A provider/model saved are also shown on the dashboard banner
 while dispatch is held.
 
+`/v1/models` is a catalogue, not a health check: it still lists routes whose
+credential expired (a one-token call answers 404 `model_not_found`), whose account
+is out of quota (429) and whose bridge was never configured (503). **Check
+availability** asks each provider for one token (three sampled routes each), caches
+the answers in the `provider.model_health` policy for ten minutes, and the picker
+then drops the providers that answered 404/503 at every sampled route. Quota and
+credit answers keep the route and are labelled instead, because those windows
+reset on their own. Saving a model probes it first: 404/503 is refused, 429/401/402
+is saved with the warning, so the owner sees the real reason rather than a silent
+fault loop.
+
 If a live deliverable fails its checks it becomes `blocked` with the failing check
 name and is never silently accepted. Retry it after fixing the prompt or input with
 `npx tsx scripts/retry-blocked.ts`; the owner can approve the newest proposed plan
