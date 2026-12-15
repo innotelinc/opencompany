@@ -260,12 +260,12 @@ export function readOpenMausRootStatus(companyId: string): OpenMausRootStatus {
   const config = getConfig();
   const employees = listEmployees(companyId);
   const employee =
-    employees.find((candidate) => candidate.authority === "root") ??
     employees.find(
       (candidate) =>
         candidate.name === config.integrations.openmaus.controllerName ||
         candidate.title === OPENMAUS_ROOT_TITLE,
     ) ??
+    employees.find((candidate) => candidate.authority === "root") ??
     null;
   const computer = employee ? getComputerForEmployee(companyId, employee.id) : null;
   const autonomyMode = employee && computer ? getComputerAutonomy(companyId, employee.id).mode : "none";

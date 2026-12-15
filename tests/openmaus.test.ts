@@ -135,6 +135,22 @@ test("status and root.status are read-only and cannot re-grant root", async () =
   assert.equal(getStandingApproval(companyId).granted, true, "root.ensure is the explicit write action");
 });
 
+test("root.status still identifies the controller when other staff also have root", async () => {
+  const session = {
+    company: getCompany(companyId)!,
+    owner,
+    sessionId: "test-controller-root-status",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const controller = ensureOpenMausRoot(companyId);
+  const staff = listEmployees(companyId).find((employee) => employee.id !== controller.employeeId)!;
+  await runControlAction(session, "employees.update", { employeeId: staff.id, authority: "root" });
+  const status = await runControlAction(session, "root.status", {});
+  assert.equal(status.employeeId, controller.employeeId);
+  assert.equal(status.title, "OpenMaus Root Controller");
+  await runControlAction(session, "employees.update", { employeeId: staff.id, authority: "internal" });
+});
+
 test("employees.update can change a reporting line and rejects an invalid manager", async () => {
   const session = {
     company: getCompany(companyId)!,
