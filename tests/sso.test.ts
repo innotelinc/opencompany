@@ -3,9 +3,12 @@ import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import test from "node:test";
 import {
   buildEndSessionUrl,
+  getSsoConfig,
+  isAllowedIdentity,
   originFromHeaders,
   passwordSigninAllowed,
   pkcePair,
+  providerHostFromIssuer,
   redirectUri,
   safeNext,
   verifyIdToken,
@@ -152,6 +155,40 @@ test("the forwarded name wins over the internal one behind a proxy", () => {
 test("a loopback, private or service name is not a public origin", () => {
   const hosts = ["localhost:3000", "127.0.0.1:3000", "192.168.1.52:3001", "10.0.4.9", "172.20.0.2", "opencompany:3000"];
   for (const host of hosts) assert.equal(originFromHeaders(new Headers({ host })), null, host);
+});
+
+test("single sign-on defaults to Authentik at auth.innotel.us and the OpenCompany address", () => {
+  const keys = [
+    "AUTHENTIK_ISSUER_URL",
+    "AUTHENTIK_CLIENT_ID",
+    "AUTHENTIK_CLIENT_SECRET",
+    "OPENCO_PUBLIC_URL",
+    "OPENCO_SSO_ALLOWED_EMAILS",
+    "OPENCOMPANY_OWNER_EMAIL",
+  ] as const;
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.AUTHENTIK_ISSUER_URL = "https://auth.innotel.us/application/o/openco/";
+  process.env.AUTHENTIK_CLIENT_ID = "openco";
+  process.env.AUTHENTIK_CLIENT_SECRET = "secret";
+  delete process.env.OPENCO_PUBLIC_URL;
+  delete process.env.OPENCO_SSO_ALLOWED_EMAILS;
+  process.env.OPENCOMPANY_OWNER_EMAIL = "owner@openco.innotel.tech";
+  try {
+    const config = getSsoConfig()!;
+    assert.equal(config.issuer, "https://auth.innotel.us/application/o/openco/");
+    assert.equal(config.publicUrl, "https://opencompany.innotel.site");
+    assert.equal(providerHostFromIssuer(config.issuer), "auth.innotel.us");
+    assert.ok(config.allowedEmails.includes("owner@openco.innotel.tech"));
+    assert.ok(config.allowedEmails.includes("admin@innotel.us"));
+    assert.ok(config.allowedEmails.includes("dhunter@innotel.us"));
+    assert.equal(isAllowedIdentity(config, "someone@else.test"), false);
+    assert.equal(isAllowedIdentity({ ...config, allowedEmails: ["*"] }, "anyone@innotel.us"), true);
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
 });
 
 test("the callback address follows the request, falling back to the configuration", () => {

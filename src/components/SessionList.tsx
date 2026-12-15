@@ -45,7 +45,7 @@ export function SessionList({ sessions, currentSessionId }: { sessions: SessionR
         return;
       }
       if (payload.revokedCurrent) {
-        // Ending this browser also ends its Cerulean session, when it had one.
+        // Ending this browser also ends its Authentik session, when it had one.
         window.location.assign(payload.logoutUrl ?? "/signin");
         return;
       }

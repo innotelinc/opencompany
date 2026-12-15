@@ -2,6 +2,7 @@ import { closeDb, getDb, nowIso } from "@/lib/db";
 import { getConfig } from "@/lib/config";
 import { listCompanies } from "@/lib/domain/repo";
 import { workerTick } from "@/lib/engine/orchestrator";
+import { ensureOpenMausRoot } from "@/lib/integrations/openmaus/controller";
 import { escalatePendingApprovals } from "@/lib/domain/approvals";
 
 /**
@@ -74,6 +75,19 @@ async function main() {
     `started ${workerId} (poll ${getConfig().limits.workerPollMs}ms, backend ${getConfig().agentBackend}, ` +
       `model ${getConfig().model}, fallbacks ${getConfig().modelFallbacks.join(", ") || "none"})`,
   );
+
+  // Idempotent: on every worker start, keep the OpenMaus root controller grant in
+  // place (root authority, host control, full standing approval, auto plans).
+  if (getConfig().integrations.openmaus.rootEnabled) {
+    for (const company of listCompanies()) {
+      try {
+        const root = ensureOpenMausRoot(company.id);
+        if (root.changed) log(`OpenMaus root controller ready for ${company.slug} (${root.employeeId})`);
+      } catch (error) {
+        log(`could not prepare the OpenMaus root controller for ${company.slug}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
 
   if (once) {
     await tickOnce();

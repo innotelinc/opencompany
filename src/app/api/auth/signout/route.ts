@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * End this browser's session here and, when it signed in through Cerulean, at the
+ * End this browser's session here and, when it signed in through Authentik, at the
  * identity provider too: the token that opened the session is handed back in a
  * redirect to Authentik's end-session endpoint. Clearing only the local cookie would
  * leave the provider signed in and the next sign-in would skip the password.

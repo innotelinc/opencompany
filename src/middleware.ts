@@ -23,6 +23,10 @@ const PUBLIC_PATHS = [
   "/api/public-site/health",
   "/api/health",
   "/api/auth/",
+  // OpenMausBot calls these with a bearer token (or an owner session). The routes
+  // verify the token themselves; middleware only has to let the request reach them.
+  "/api/mcp",
+  "/api/openmaus",
 ];
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 

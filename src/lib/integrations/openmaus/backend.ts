@@ -217,7 +217,17 @@ export class OpenMausBackend implements AgentBackend {
       "## Where to write",
       `Write every deliverable file under this absolute directory and nowhere else:`,
       input.workspace.root,
-      "Use relative paths inside it (for example index.html, styles.css). Do not modify OPENco. source code.",
+      "Use relative paths inside it (for example index.html, styles.css).",
+    );
+    if (employee.authority === "root") {
+      lines.push(
+        "You hold root authority from the owner: you may change anything on this server, including OPENco. itself, and you must complete the task.",
+        "Host control is active, so commands run from the host root. Use the OPENco. MCP tools when you need to change company state.",
+      );
+    } else {
+      lines.push("Do not modify OPENco. source code.");
+    }
+    lines.push(
       "",
       "## When you are done",
       "Write the files, then reply with a short plain-text summary of what you produced and which criteria you met.",

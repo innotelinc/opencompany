@@ -952,7 +952,7 @@ export function recordActivity(input: {
 export function listActivity(companyId: string, limit = 60, offset = 0): ActivityEvent[] {
   return getDb()
     .prepare(
-      "SELECT * FROM activity_events WHERE company_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+      "SELECT * FROM activity_events WHERE company_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
     )
     .all(companyId, limit, offset)
     .map((r: any) => ({
@@ -973,8 +973,10 @@ export function listActivity(companyId: string, limit = 60, offset = 0): Activit
  * Events older than a cursor, newest first.
  *
  * The cursor is (created_at, id) so several events written in the same
- * millisecond cannot be repeated or skipped: the id is the tie-break, and the
- * ordering here matches the one listActivity uses.
+ * millisecond cannot be repeated or skipped: insertion order (SQLite rowid) is
+ * the tie-break, and the ordering here matches the one listActivity uses.
+ * Random ids are not ordered, so comparing ids would let a newer event slip
+ * behind a same-millisecond cursor.
  */
 export function listActivityBefore(
   companyId: string,
@@ -982,14 +984,16 @@ export function listActivityBefore(
   beforeId: string | null,
   limit = 60,
 ): ActivityEvent[] {
-  const order = "ORDER BY created_at DESC, id DESC LIMIT ?";
+  const order = "ORDER BY created_at DESC, rowid DESC LIMIT ?";
   const rows = beforeId
     ? getDb()
         .prepare(
           `SELECT * FROM activity_events WHERE company_id = ?
-             AND (created_at < ? OR (created_at = ? AND id < ?)) ${order}`,
+             AND (created_at < ? OR (created_at = ? AND rowid < (
+               SELECT rowid FROM activity_events WHERE company_id = ? AND id = ?
+             ))) ${order}`,
         )
-        .all(companyId, beforeIso, beforeIso, beforeId, limit)
+        .all(companyId, beforeIso, beforeIso, companyId, beforeId, limit)
     : getDb()
         .prepare(`SELECT * FROM activity_events WHERE company_id = ? AND created_at < ? ${order}`)
         .all(companyId, beforeIso, limit);

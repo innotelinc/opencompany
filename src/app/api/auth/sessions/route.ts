@@ -25,7 +25,7 @@ export async function GET() {
  * Revoke one of them. The id is looked up inside this person's sessions, so one
  * owner cannot end a session belonging to somebody else even if they know its id.
  * Revoking the current browser also clears its cookie, and hands back the identity
- * provider's sign-out so the Cerulean session behind it ends too.
+ * provider's sign-out so the Authentik session behind it ends too.
  */
 export async function POST(request: Request) {
   try {

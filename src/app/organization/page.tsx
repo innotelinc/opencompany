@@ -15,6 +15,7 @@ const AUTHORITY_COPY: Record<string, string> = {
   observe: "Observe & propose",
   internal: "Internal work",
   limited_external: "Delegated spend limits",
+  root: "Root — full control",
 };
 
 const OPEN_STATUSES = ["pending", "running", "awaiting_review", "blocked", "awaiting_approval"];

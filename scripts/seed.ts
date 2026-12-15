@@ -4,6 +4,7 @@
  */
 import { getConfig } from "../src/lib/config";
 import { ensurePublicSiteFoundation } from "./public-site";
+import { ensureOpenMausRoot } from "../src/lib/integrations/openmaus/controller";
 import { closeDb, getDb, newId, nowIso, tx } from "../src/lib/db";
 import {
   createEmployee,
@@ -24,6 +25,10 @@ export function seedCompany(options: { reset?: boolean } = {}) {
   const existing = getCompanyBySlug(config.companySlug);
   if (existing && !options.reset) {
     const added = ensurePublicSiteFoundation(existing.id);
+    if (config.integrations.openmaus.rootEnabled) {
+      ensureOpenMausRoot(existing.id);
+      added.push("OpenMaus root controller");
+    }
     console.log(
       `Company "${config.companySlug}" already exists (${existing.id}).` +
         (added.length ? ` Added: ${added.join(", ")}.` : " Nothing to do."),
@@ -240,6 +245,7 @@ export function seedCompany(options: { reset?: boolean } = {}) {
   });
 
   ensurePublicSiteFoundation(companyId);
+  if (config.integrations.openmaus.rootEnabled) ensureOpenMausRoot(companyId);
   console.log(`Seeded company "${config.companySlug}" (${companyId}) with ${listEmployees(companyId).length} AI employees.`);
   console.log(`Owner: ${config.ownerEmail}`);
   console.log(`Set the sign-in password with: npm run auth:password -- ${config.ownerEmail}`);

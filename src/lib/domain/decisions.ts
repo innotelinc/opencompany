@@ -47,6 +47,30 @@ export function proposeDecision(input: {
     payload: { decisionId: decision.id, kind: input.kind },
   });
 
+  // Root authority (the OpenMaus controller) may make any change and finish any
+  // task without waiting at the desk. The grant is explicit on the employee row and
+  // the activity record keeps who requested and that root released it.
+  const requester = input.requestedByEmployeeId ? getEmployee(input.companyId, input.requestedByEmployeeId) : null;
+  if (requester?.authority === "root") {
+    updateDecision(input.companyId, decision.id, {
+      status: "auto_approved",
+      decidedBy: `root:${requester.id}`,
+      resolutionNote: `Root authority granted to ${requester.name}: auto-approved without waiting.`,
+    });
+    applyApproval(input.companyId, decision);
+    recordActivity({
+      companyId: input.companyId,
+      actorType: "employee",
+      actorId: requester.id,
+      type: "decision.auto_approved",
+      summary: `Root authority auto-approved: ${decision.title}`,
+      taskId: input.taskId,
+      projectId: input.projectId,
+      payload: { decisionId: decision.id, kind: input.kind, authority: "root" },
+    });
+    return getDecision(input.companyId, decision.id) ?? decision;
+  }
+
   // The owner may have pre-approved this class of decision. Applying that
   // remembered consent here covers every path that proposes work — the worker,
   // routines and the chat — and records the outcome exactly once.

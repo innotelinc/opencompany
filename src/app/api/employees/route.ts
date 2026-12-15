@@ -33,8 +33,8 @@ export async function POST(request: Request) {
       spendLimitCents?: number;
     }>(request);
     if (!body.name || !body.title) return fail("Name and title are required.");
-    if (body.backend && !["deterministic", "llm"].includes(body.backend)) {
-      return fail("Backend must be deterministic or llm.");
+    if (body.backend && !["deterministic", "llm", "openmaus"].includes(body.backend)) {
+      return fail("Backend must be deterministic, llm or openmaus.");
     }
     const result = createCompanyEmployee({
       companyId: session.company.id,

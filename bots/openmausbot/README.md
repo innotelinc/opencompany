@@ -60,3 +60,19 @@ upstream in `docs/self-hosting.md`.
 
 `GET https://bot.innotel.site/api/health` answers `{"app":"openmausbot"}` without a
 session; that is also the container health check.
+
+## Controlling OPENco.
+
+The bots can drive OPENco. through its MCP server. In the OpenMausBot app open
+**Plugins → MCP servers → Add server → Connect to a URL** (Streamable HTTP):
+
+| Field | Value |
+|---|---|
+| URL | `https://opencompany.innotel.site/api/mcp` |
+| Header | `Authorization`: `Bearer <OPENMAUS_CONTROL_TOKEN>` |
+
+OpenCompany must have the same `OPENMAUS_CONTROL_TOKEN` set. The bearer acts as
+the owner with root authority, and the `opencompany_root` tool grants the
+OpenMaus root controller host control on the OpenCompany server. Enable the
+server for the bot under its Access settings. Full tool list:
+`docs/INTEGRATIONS.md` in the OpenCompany repository.

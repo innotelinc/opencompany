@@ -79,7 +79,7 @@ export function SignOutButton() {
       onClick={async () => {
         setBusy(true);
         // The response names the identity provider's sign-out when there is one, so the
-        // Cerulean session ends too instead of the next visit skipping the password.
+        // Authentik session ends too instead of the next visit skipping the password.
         const response = await fetch("/api/auth/signout", { method: "POST" }).catch(() => null);
         const payload = response
           ? ((await response.json().catch(() => ({}))) as { logoutUrl?: string | null })

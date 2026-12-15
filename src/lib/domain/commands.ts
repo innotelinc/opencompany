@@ -409,8 +409,8 @@ export function createCompanyEmployee(input: {
     const manager = getEmployee(input.companyId, input.managerId);
     if (!manager) throw new Error("Manager must belong to this company.");
   }
-  if (!["observe", "internal", "limited_external"].includes(input.authority)) {
-    throw new Error("Authority must be observe, internal or limited_external.");
+  if (!["observe", "internal", "limited_external", "root"].includes(input.authority)) {
+    throw new Error("Authority must be observe, internal, limited_external or root.");
   }
   const employee = createEmployeeRecord({ ...input, model: null });
   configureEmployeeBrowser(input.companyId, employee);

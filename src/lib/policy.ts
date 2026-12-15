@@ -10,6 +10,8 @@ import type { AppConfig } from "@/lib/config";
  *                    read knowledge they are entitled to
  *   limited_external may additionally take pre-approved categories up to their
  *                    own spend limit; everything restricted still asks the owner
+ *   root             owner-equivalent authority granted to the OpenMaus controller:
+ *                    any tool it holds, any category, no approval gate
  */
 
 export type ActionCategory =
@@ -70,6 +72,13 @@ export function evaluateAction(input: {
   }
   if (action.tool && !employee.allowedTools.includes(action.tool)) {
     return { outcome: "deny", reason: `Tool ${action.tool} is not granted to ${employee.name}.`, category };
+  }
+
+  // 1b. Root authority. The owner grants this explicitly (the OpenMaus controller)
+  // so it can make any change and finish any task without stopping at the desk.
+  // Halt and pause above still win: the owner's stop button always applies.
+  if (employee.authority === "root") {
+    return { outcome: "allow", reason: "Root authority: the owner granted this employee full control.", category };
   }
 
   // 2. Restricted actions always need the owner. Nobody can approve their own.

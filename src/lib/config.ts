@@ -62,6 +62,19 @@ export function getConfig() {
         token: process.env.OPENMAUSBOT_TOKEN?.trim() ?? "",
         timeoutMs: num(process.env.OPENCOMPANY_OPENMAUS_TIMEOUT_MS, 120_000),
         botPrefix: process.env.OPENCOMPANY_OPENMAUS_BOT_PREFIX?.trim() || "openco",
+        // Bearer token OpenMaus bots present to /api/mcp and /api/openmaus/control.
+        controlToken: (process.env.OPENMAUS_CONTROL_TOKEN ?? process.env.OPENCOMPANY_CONTROL_TOKEN ?? "").trim(),
+        // The root controller employee (host control, full authority) is ensured
+        // on seed and worker start. It turns on when the OpenMaus backend is active,
+        // a control token is configured, or OPENCOMPANY_OPENMAUS_ROOT=1; set it to 0
+        // to keep the grant off.
+        rootEnabled:
+          process.env.OPENCOMPANY_OPENMAUS_ROOT !== "0" &&
+          (process.env.OPENCOMPANY_OPENMAUS_ROOT === "1" ||
+            Boolean((process.env.OPENMAUS_CONTROL_TOKEN ?? process.env.OPENCOMPANY_CONTROL_TOKEN ?? "").trim()) ||
+            (process.env.OPENCOMPANY_AGENT_BACKEND ?? "").toLowerCase() === "openmaus"),
+        controllerName: process.env.OPENCOMPANY_OPENMAUS_CONTROLLER_NAME?.trim() || "OpenMaus",
+        publicUrl: (process.env.OPENCO_PUBLIC_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, ""),
       },
       // Voice: open-source TTS/STT over OpenAI-compatible HTTP. Speaches serves
       // Kokoro/Piper voices and faster-whisper; Chatterbox serves cloned voices.

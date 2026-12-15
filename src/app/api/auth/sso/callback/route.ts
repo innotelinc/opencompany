@@ -7,6 +7,7 @@ import {
   discover,
   exchangeCode,
   getSsoConfig,
+  isAllowedIdentity,
   loadJwks,
   originFromHeaders,
   SSO_STATE_COOKIE,
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
     // The owner's address in this application, or an address the operator named in
     // OPENCO_SSO_ALLOWED_EMAILS for a single-owner company.
     let member = getHumanMemberByEmail(company.id, email);
-    if (!member && config.allowedEmails.includes(email)) {
+    if (!member && isAllowedIdentity(config, email)) {
       const members = listHumanMembers(company.id);
       if (members.length === 1) member = members[0];
     }

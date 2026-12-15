@@ -250,6 +250,7 @@ const INFRASTRUCTURE_BLOCKERS = [
   /lease expired/i,
   // A delegate or the assignee lacking the tool, or being told it has no
   // authority, is a routing problem the team can fix — never a dead end.
+  /checks failed/i,
   /not granted/i,
   /not permitted/i,
   /cannot produce/i,
@@ -695,8 +696,8 @@ export async function executeClaimedRun(input: {
     const liveBackend = employee.backend === "llm" || config.agentBackend === "llm";
     const useOpenMaus =
       employee.backend !== "llm" &&
-      config.agentBackend === "openmaus" &&
-      Boolean(config.integrations.openmaus.baseUrl);
+      Boolean(config.integrations.openmaus.baseUrl) &&
+      (employee.backend === "openmaus" || config.agentBackend === "openmaus");
     const backend = useOpenMaus
       ? new OpenMausBackend()
       : liveBackend
@@ -1188,15 +1189,14 @@ async function handleWork(input: {
   });
 
   if (!passed) {
-    const attemptsLeft = task.attemptCount < task.maxAttempts;
     const failing = checks.filter((check) => !check.passed);
     const feedback = failing.map((check) => `- ${check.id}: ${check.detail}`).join("\n");
+    // No attempt ceiling: every task that is set has to be completed. Failed checks
+    // are feedback for the next pass, not a terminal blocked state.
     updateTask(companyId, task.id, {
-      status: attemptsLeft ? "pending" : "blocked",
-      blockedReason: attemptsLeft ? null : `Checks failed:\n${feedback}`,
-      description: attemptsLeft
-        ? `${task.description}\n\nAutomated checks failed on the previous attempt. Fix every item, then call run_checks again:\n${feedback}`
-        : task.description,
+      status: "pending",
+      blockedReason: null,
+      description: `${task.description}\n\nAutomated checks failed on the previous attempt. Fix every item, then call run_checks again:\n${feedback}`,
     });
     recordActivity({
       companyId,
@@ -1206,7 +1206,6 @@ async function handleWork(input: {
       taskId: task.id,
       projectId: task.projectId,
     });
-    if (!attemptsLeft) result.blocked.push(task.id);
     return;
   }
 

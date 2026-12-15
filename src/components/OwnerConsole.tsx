@@ -441,6 +441,7 @@ export function EmployeeForm({
             <option value="observe">Observe &amp; propose</option>
             <option value="internal">Internal work</option>
             <option value="limited_external">Delegated spend limits</option>
+            <option value="root">Root (full control)</option>
           </select>
         </div>
       </div>
@@ -450,6 +451,7 @@ export function EmployeeForm({
           <select id="emp-backend" value={form.backend} onChange={(event) => setForm({ ...form, backend: event.target.value })}>
             <option value="deterministic">deterministic (simulated, offline)</option>
             <option value="llm">llm (OpenAI-compatible)</option>
+            <option value="openmaus">openmaus (OpenMausBot harness)</option>
           </select>
         </div>
         <div className="field">

@@ -1,4 +1,4 @@
-export type EmployeeAuthority = "observe" | "internal" | "limited_external";
+export type EmployeeAuthority = "observe" | "internal" | "limited_external" | "root";
 export type EmployeeStatus =
   | "idle"
   | "working"

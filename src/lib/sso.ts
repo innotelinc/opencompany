@@ -2,7 +2,7 @@ import { createHash, createPublicKey, randomBytes, verify as verifySignature } f
 import { getConfig } from "@/lib/config";
 
 /**
- * Sign-in through Cerulean's Authentik.
+ * Sign-in through Authentik at auth.innotel.us.
  *
  * The console no longer asks for a password of its own: it sends the browser to
  * Authentik, which authenticates the person, and comes back with a signed identity
@@ -42,8 +42,9 @@ export function getSsoConfig(): SsoConfig | null {
   const clientSecret = process.env.AUTHENTIK_CLIENT_SECRET?.trim();
   if (!issuer || !clientId || !clientSecret) return null;
 
-  const publicUrl = (process.env.OPENCO_PUBLIC_URL?.trim() || "https://openco.innotel.tech").replace(/\/+$/, "");
-  const allowed = (process.env.OPENCO_SSO_ALLOWED_EMAILS ?? getConfig().ownerEmail)
+  const publicUrl = (process.env.OPENCO_PUBLIC_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
+  const configuredAllowed = process.env.OPENCO_SSO_ALLOWED_EMAILS?.trim();
+  const allowed = (configuredAllowed || [getConfig().ownerEmail, ...DEFAULT_SSO_EMAILS].join(","))
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
@@ -55,6 +56,29 @@ export function getSsoConfig(): SsoConfig | null {
     publicUrl,
     allowedEmails: allowed.length > 0 ? allowed : [getConfig().ownerEmail.toLowerCase()],
   };
+}
+
+/** Identities the single-owner installation accepts beyond the owner member. */
+export const DEFAULT_SSO_EMAILS = ["admin@innotel.us", "dhunter@innotel.us"];
+
+/** Hostname of the identity provider, for copy shown on the sign-in page. */
+export function providerHostFromIssuer(issuer: string): string {
+  try {
+    return new URL(issuer).host || "auth.innotel.us";
+  } catch {
+    return "auth.innotel.us";
+  }
+}
+
+/**
+ * Does this authenticated identity belong to the owner? `*` accepts any identity
+ * Authentik has already verified, for a single-owner installation whose IdP
+ * account uses an address the operator does not want to list one by one.
+ */
+export function isAllowedIdentity(config: SsoConfig, email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return config.allowedEmails.includes("*") || config.allowedEmails.includes(normalized);
 }
 
 /**
@@ -238,7 +262,7 @@ export async function verifyIdToken(
 /**
  * Where signing out has to go. The provider is given the identity token it issued for
  * this browser, so it ends that session as well — clearing only the console's cookie
- * would leave Cerulean signed in and skip the password on the next visit.
+ * would leave Authentik signed in and skip the password on the next visit.
  */
 export function buildEndSessionUrl(
   config: SsoConfig,
@@ -274,7 +298,7 @@ export async function endSessionUrl(
 /**
  * Break-glass. While single sign-on is configured the console's own password is closed;
  * an operator reopens it deliberately — `OPENCO_PASSWORD_SIGNIN=1` — for an outage, and
- * closes it again afterwards. See docs/OPERATIONS.md, “When Cerulean is unavailable”.
+ * closes it again afterwards. See docs/OPERATIONS.md, “When Authentik is unavailable”.
  */
 export function passwordSigninAllowed(): boolean {
   return process.env.OPENCO_PASSWORD_SIGNIN === "1";

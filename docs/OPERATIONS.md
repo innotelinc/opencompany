@@ -33,10 +33,12 @@ Copy `.env.example` to `.env`. Secrets belong in the server environment only.
 | `OPENCOMPANY_RUN_TIMEOUT_SECONDS` | 600 | Wall clock per run |
 | `OPENCOMPANY_RUN_LEASE_SECONDS` | 120 | Worker lease |
 | `OPENCOMPANY_BROWSER_ENABLED` | 0 | Requires Playwright + Chromium |
-| `OPENCO_PUBLIC_URL` | — | Address the browser uses, e.g. `https://openco.innotel.tech`; redirects use it because the request arrives from the proxy as an internal host |
-| `AUTHENTIK_ISSUER_URL` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` | — | Set all three to sign in through Cerulean's Authentik; the console's own password then answers 403 |
-| `OPENCO_SSO_ALLOWED_EMAILS` | `OPENCOMPANY_OWNER_EMAIL` | Comma-separated identities Authentik may present beyond the owner member's own address |
-| `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Cerulean is unavailable” |
+| `OPENCO_PUBLIC_URL` | `https://opencompany.innotel.site` | Address the browser uses; redirects use it because the request arrives from the proxy as an internal host |
+| `AUTHENTIK_ISSUER_URL` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` | `https://auth.innotel.us/application/o/openco/` / `openco` / — | Set all three to sign in through Authentik at auth.innotel.us; the console's own password then answers 403 |
+| `OPENCO_SSO_ALLOWED_EMAILS` | owner, `admin@innotel.us`, `dhunter@innotel.us` | Comma-separated identities Authentik may present beyond the owner member's own address; `*` accepts any Authentik-verified identity |
+| `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Authentik is unavailable” |
+| `OPENMAUS_CONTROL_TOKEN` | — | Bearer token OpenMaus bots use for `/api/mcp` and `/api/openmaus/control` |
+| `OPENCOMPANY_OPENMAUS_ROOT` | auto (`1` when openmaus backend or token) | `0` disables the OpenMaus root controller grant |
 
 Budget and plan policies live in the `policies` table (visible in
 Administration) and are enforced at dispatch, not in the UI.
@@ -119,27 +121,30 @@ not on the wire in clear.
 One human signs in: the company's owner, whose email is `OPENCOMPANY_OWNER_EMAIL`.
 There is no self-service registration and no second role yet.
 
-### Cerulean single sign-on
+### Authentik single sign-on
 
 With `AUTHENTIK_ISSUER_URL`, `AUTHENTIK_CLIENT_ID` and `AUTHENTIK_CLIENT_SECRET` set,
-`/signin` offers only **Sign in with Cerulean**: the password is typed at
-`auth.cerulean.innotel.us`, and the console's own password form and
-`POST /api/auth/signin` are closed with 403 — they are not a second way in.
+`/signin` offers only **Sign in with Authentik**: the password is typed at
+`auth.innotel.us` (`https://auth.innotel.us/application/o/openco/`), and the
+console's own password form and `POST /api/auth/signin` are closed with 403 — they are
+not a second way in. Do not use `auth.cerulean.innotel.us`.
 
 The round trip is authorization code + PKCE. The state, nonce and verifier live in a
 short-lived `oc_sso` cookie, and the identity token's signature, issuer, audience,
 expiry and nonce are all checked before a session exists. The identity is then matched
 to the owner member: its email must be that member's address, or be listed in
 `OPENCO_SSO_ALLOWED_EMAILS` while the company has exactly one human member. Anything
-else gets “That identity is not allowed to open this console”. The installation here
-allows `owner@openco.innotel.tech,admin@innotel.us`.
+else gets “That identity is not allowed to open this console”. The default allows
+`owner@openco.innotel.tech,admin@innotel.us,dhunter@innotel.us`; set
+`OPENCO_SSO_ALLOWED_EMAILS=*` to accept any identity Authentik has verified.
 
-In Authentik, the OAuth2 provider (slug `openco`, client id `openco`) has to carry
-every public name's `/api/auth/sso/callback` as an authorization redirect and the same
-`/signin` as a post-logout redirect — here `https://openco.innotel.tech` and
-`https://opencompany.innotel.site` — with grant types `authorization_code` and
-`refresh_token`. Sign-in and sign-out both return to the name the browser used;
-`OPENCO_PUBLIC_URL` is the fallback when the request did not arrive through the proxy.
+In Authentik at `auth.innotel.us`, the OAuth2 provider (slug `openco`, client id
+`openco`) has to carry every public name's `/api/auth/sso/callback` as an
+authorization redirect and the same `/signin` as a post-logout redirect — here
+`https://openco.innotel.tech` and `https://opencompany.innotel.site` — with grant
+types `authorization_code` and `refresh_token`. Sign-in and sign-out both return to
+the name the browser used; `OPENCO_PUBLIC_URL` is the fallback when the request did
+not arrive through the proxy.
 
 Signing out — the sidebar button, `GET /api/auth/signout`, or revoking this browser in
 Administration — deletes the local session **and** sends the browser to Authentik's
@@ -147,13 +152,30 @@ end-session endpoint with the identity token that opened it, so the next sign-in
 for the password again. If Authentik cannot be reached the local session still ends and
 the browser lands on `/signin`.
 
-### When Cerulean is unavailable
+### OpenMaus control and root access
+
+OpenMausBot controls OPENco. through `POST /api/mcp` (Streamable HTTP MCP,
+`Authorization: Bearer <OPENMAUS_CONTROL_TOKEN>`) or `POST /api/openmaus/control`
+(same bearer). Set `OPENMAUS_CONTROL_TOKEN` to a long random value in the server
+environment. In OpenMausBot: **Plugins → MCP servers → Add server → Connect to a
+URL**, address `https://opencompany.innotel.site/api/mcp`, header `Authorization`
+`Bearer <token>`.
+
+The `OpenMaus` employee is the root controller: authority `root`, all tools,
+`host_control` autonomy, unlimited standing approval and automatic plan approval.
+`npm run openmaus:root` applies the grant; the worker also applies it on start when
+the OpenMaus backend or a control token is set. `opencompany_root` action `exec`
+runs a shell command from the host root as the service user (root inside the
+deployment container); provider secrets are withheld. The emergency stop and pause
+still win over root.
+
+### When Authentik is unavailable
 
 The console's password is the emergency way in, and it is closed while single sign-on
 is configured. Open it deliberately, and close it again afterwards:
 
 1. Coolify → the application → Environment Variables: add `OPENCO_PASSWORD_SIGNIN=1`
-   and redeploy. `/signin` shows the password form under the Cerulean button, marked
+   and redeploy. `/signin` shows the password form under the Authentik button, marked
    as an emergency entry.
 2. If the owner has no password yet, set one inside the running container — it prompts,
    and only the scrypt hash is stored:

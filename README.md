@@ -167,8 +167,8 @@ Licensing and upstream attribution: [docs/LICENSING.md](docs/LICENSING.md).
 
 **Not built (deliberate gaps for this version)**
 
-- Multi-user accounts. One owner signs in — through Cerulean's Authentik when it is
-  configured, otherwise with the console's own password (`npm run auth:password`) —
+- Multi-user accounts. One owner signs in — through Authentik at auth.innotel.us when
+  it is configured, otherwise with the console's own password (`npm run auth:password`) —
   and every query is company-scoped, but there are no invitations or roles yet.
 - Real public deployment, email or payments. Adapters return a clear `blocked`
   state; nothing is sent or published.
@@ -256,6 +256,22 @@ The mode is read from company policy by the server on every command, written to
 the audit trail with the owner's reason, and cannot be widened by an employee. In
 `host_control` the application's own provider keys are still withheld from the
 child process.
+
+### OpenMaus controls OPENco.
+
+OpenMausBot runs employee work (`OPENCOMPANY_AGENT_BACKEND=openmaus`) **and** can
+control the company. Add `https://opencompany.innotel.site/api/mcp` as an MCP server
+in OpenMausBot (Streamable HTTP, header `Authorization: Bearer <OPENMAUS_CONTROL_TOKEN>`).
+Its tools cover every owner action — briefs, goals, tasks, decisions, employees,
+autonomy, computers, policy, knowledge, routines, company settings and OpenMaus itself
+— plus `opencompany_root` for host commands. The same surface is available as JSON at
+`/api/openmaus/control`.
+
+The OpenMaus root controller is an employee named `OpenMaus` with `root` authority,
+all tools, `host_control` autonomy, unlimited standing approval and automatic plan
+approval. `npm run openmaus:root` applies the grant idempotently; the worker also
+applies it on start when the OpenMaus backend or a control token is configured. Halt
+and pause still win over root.
 
 A live strip sits at the top of every page: worker heartbeat, who is working, what
 just happened, and whether the emergency stop is on. It polls `/api/live`, so it

@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     // console's own password no longer authenticates anyone. The one exception is an
     // operator deliberately reopening it while Authentik is unavailable.
     if (getSsoConfig() && !passwordSigninAllowed()) {
-      return fail("This console signs in through Cerulean single sign-on.", 403);
+      return fail("This console signs in through Authentik single sign-on.", 403);
     }
 
     const body = await readJson<{ email?: string; password?: string; next?: string }>(request);

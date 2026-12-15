@@ -14,6 +14,9 @@ No vendor account, key, or Cloudflare worker is involved. Every address points
 at a server on the owner's machine or network, and every one of these features
 stays off until its environment variable is set.
 
+Sign-in is separate: the console uses **Authentik** at `https://auth.innotel.us`
+(provider slug `openco`). Do not point it at `auth.cerulean.innotel.us`.
+
 ## 1. OpenMausBot as an agent backend
 
 The employee loop still belongs to OPENco.: plans are approved by the owner,
@@ -22,7 +25,7 @@ Only execution moves.
 
 ```bash
 OPENCOMPANY_AGENT_BACKEND=openmaus
-OPENMAUSBOT_URL=http://127.0.0.1:8799
+OPENMAUSBOT_URL=https://bot.innotel.site
 OPENMAUSBOT_TOKEN=                 # only when the harness is behind an authenticated proxy
 OPENCOMPANY_OPENMAUS_TIMEOUT_MS=120000
 OPENCOMPANY_OPENMAUS_BOT_PREFIX=openco
@@ -47,7 +50,73 @@ complete the task.
 
 Planning can stay local: set `OPENCOMPANY_AGENT_BACKEND=llm` and pin only the
 employees you want to `openmaus` with `PATCH /api/employees/<id>`
-(`backend: "llm"` also means the hosted model — pinning is per employee).
+(`backend: "llm"` also means the hosted model — pinning is per employee). An
+employee may also be created or updated with `backend: "openmaus"` directly.
+
+## 1b. OpenMausBot controls OPENco. (MCP + root access)
+
+OpenMaus bots do not only run employee work. They can drive the whole company:
+
+1. Set a long random secret in the OpenCompany environment:
+
+   ```bash
+   OPENMAUS_CONTROL_TOKEN=<long random value>
+   OPENCOMPANY_OPENMAUS_ROOT=1
+   ```
+
+2. In OpenMausBot open **Plugins → MCP servers → Add server → Connect to a URL**
+   (Streamable HTTP) and enter:
+
+   | Field | Value |
+   |---|---|
+   | URL | `https://opencompany.innotel.site/api/mcp` |
+   | Header | `Authorization` = `Bearer <OPENMAUS_CONTROL_TOKEN>` |
+
+   OpenMausBot tests the handshake and lists the tools. Give the bot access to
+   that server under its Access settings.
+
+3. The same control surface is available as plain JSON for scripts at
+   `POST https://opencompany.innotel.site/api/openmaus/control` with body
+   `{"action":"status"}` (or `{"action":"root.exec","command":"uname -a"}`) and the
+   same bearer header. An owner session cookie also works for testing.
+
+The bearer token acts as the owner with root authority. The tools are:
+
+| Tool | What it does |
+|---|---|
+| `opencompany_status` | Full company snapshot, worker, OpenMaus readiness, counts, policies |
+| `opencompany_list` | List employees, tasks, goals, decisions, knowledge, routines, policies |
+| `opencompany_submit_brief` | Submit an owner brief (goal, knowledge, CEO plan task) |
+| `opencompany_task` | Create, cancel, retry, reassign or complete a task |
+| `opencompany_goal` | List, create, update, complete or delete goals |
+| `opencompany_decide` | Approve, reject, revise or approve every pending decision |
+| `opencompany_employee` | List, hire, update, pause, resume or fire employees |
+| `opencompany_autonomy` | Read, grant or revoke unlimited standing approval |
+| `opencompany_computer` | Set guarded / yolo / host_control, take over or release |
+| `opencompany_policy` | List, set or remove company policies |
+| `opencompany_company` | Update the company profile, halt or resume |
+| `opencompany_knowledge` | List, create, update or delete knowledge |
+| `opencompany_routine` | List or create routines |
+| `opencompany_root` | Ensure the root grant, read its status, or run a host shell command |
+| `openmaus` | Health, list bots, send a message to an OpenMausBot bot |
+| `opencompany_control` | Call any dotted control action directly |
+
+### Root controller grant
+
+`npm run openmaus:root` (also called automatically on seed and worker start when
+the OpenMaus backend or a control token is configured) creates or updates the
+`OpenMaus` employee as the root controller:
+
+- authority `root` — any tool it holds, any protected category, no approval gate;
+- all tools and `host_control` autonomy — commands run from the host root with
+  the host environment (provider keys are still withheld);
+- unlimited standing approval for every decision kind and automatic plan approval;
+- `root` requests are auto-approved, and failed checks re-queue without an attempt
+  ceiling, so every task and goal can complete.
+
+The emergency stop and employee pause still win over root. The owner can revoke
+the grant with `OPENCOMPANY_OPENMAUS_ROOT=0` or
+`POST /api/openmaus/control {"action":"computers.autonomy","employeeId":"...","mode":"guarded"}`.
 
 ## 2. Voice without a voice vendor
 
@@ -118,13 +187,15 @@ added in `src/components/ChatPanel.tsx`:
 | `open_bot_desktop` | `POST /api/computers/desktop` |
 
 `GET /api/integrations/status` reports what is configured (never a key). The
-model still cannot approve an owner decision: approvals remain server-side
-decisions bound to an action hash.
+model still cannot approve an owner decision through the chat: approvals remain
+server-side decisions bound to an action hash. The OpenMaus root controller is
+the one explicit owner-granted exception described above.
 
 ## Repository note
 
 `openmausbot-work/` is a checkout of `innotelinc/OpenMausBot`. This integration
-does **not** modify that checkout. It speaks its public harness API, so pulling a
-newer OpenMausBot release does not require patching it. The one coupling is the
-endpoint shapes documented in `docs/mcp-server.md` and used by
-`src/lib/integrations/openmaus/client.ts`.
+does **not** modify that checkout. It speaks its public harness API and its MCP
+server support, so pulling a newer OpenMausBot release does not require patching
+it. The couplings are the harness endpoints in
+`src/lib/integrations/openmaus/client.ts` and the Streamable-HTTP MCP server in
+`src/lib/integrations/openmaus/mcp.ts`.
