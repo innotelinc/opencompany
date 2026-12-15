@@ -11,7 +11,7 @@ import {
   setProviderModel,
 } from "../src/lib/domain/provider";
 import { groupGatewayModels } from "../src/lib/engine/gateway-models";
-import { classifyModelStatus, orderDispatchModels, splitProvidersByHealth } from "../src/lib/engine/model-status";
+import { classifyModelStatus, liveCandidates, orderDispatchModels, splitProvidersByHealth } from "../src/lib/engine/model-status";
 import type { ModelHealth } from "../src/lib/engine/model-status";
 import { getStoredModelHealth, recordModelHealth } from "../src/lib/engine/model-health";
 import { seedCompany } from "../scripts/seed";
@@ -168,6 +168,22 @@ test("dispatch skips a freshly dead route, and keeps every route rather than run
   assert.deepEqual(orderDispatchModels(["codex/a", "codex/d"], health, ttl, now), ["codex/a", "codex/d"]);
   // Without any recorded answer nothing is skipped.
   assert.deepEqual(orderDispatchModels(["codex/a", "codex/b"], {}, ttl, now), ["codex/a", "codex/b"]);
+});
+
+test("a live gateway recheck picks the first ready route and skips routes already tried", () => {
+  const providers = [
+    { id: "auto", label: "Auto", models: ["auto/gemini"] },
+    { id: "groq", label: "Groq", models: ["groq/openai/gpt-oss-20b", "groq/qwen/qwen3.8-27b"] },
+    { id: "zai", label: "Z.ai", models: ["zai/glm-4.7-flash"] },
+  ];
+  const health: Record<string, ModelHealth> = {
+    "auto/gemini": checked("auto/gemini", "live"),
+    "groq/openai/gpt-oss-20b": checked("groq/openai/gpt-oss-20b", "live"),
+    "groq/qwen/qwen3.8-27b": checked("groq/qwen/qwen3.8-27b", "busy", "quota"),
+    "zai/glm-4.7-flash": checked("zai/glm-4.7-flash", "blocked", "credits exhausted"),
+  };
+  assert.deepEqual(liveCandidates(providers, health), ["auto/gemini", "groq/openai/gpt-oss-20b"]);
+  assert.deepEqual(liveCandidates(providers, health, ["auto/gemini"]), ["groq/openai/gpt-oss-20b"]);
 });
 
 test("the gateway's answer decides what a route is", () => {

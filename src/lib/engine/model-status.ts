@@ -87,6 +87,26 @@ export function sampleModels(models: readonly string[], count = 3): string[] {
     .slice(0, count);
 }
 
+/** Live routes found by a fresh gateway check, in provider order, skipping models already tried. */
+export function liveCandidates(
+  providers: readonly ProviderRoutes[],
+  health: Record<string, ModelHealth>,
+  exclude: readonly string[] = [],
+): string[] {
+  const skip = new Set(exclude);
+  const live: string[] = [];
+  for (const provider of providers) {
+    const models = sampleModels(
+      provider.models.filter((model) => !skip.has(model)),
+      3,
+    );
+    for (const model of models) {
+      if (health[model]?.status === "live" && !live.includes(model)) live.push(model);
+    }
+  }
+  return live;
+}
+
 export interface HiddenProvider {
   id: string;
   label: string;

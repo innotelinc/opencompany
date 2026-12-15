@@ -11,6 +11,7 @@ import {
   getPolicies,
   getTask,
   listDecisions,
+  listDepartments,
   listEmployees,
   listGoals,
   listKnowledge,
@@ -246,6 +247,28 @@ export async function runControlAction(
         throw new Error("backend must be deterministic, llm or openmaus.");
       }
       const tools = stringList(input, "allowedTools");
+      const managerId =
+        "managerId" in input ? text(input, "managerId") ?? null : employee.managerId;
+      if (managerId) {
+        const manager = getEmployee(companyId, managerId);
+        if (!manager || manager.terminatedAt) {
+          throw new Error("Manager must be an active employee in this company.");
+        }
+        if (manager.id === employee.id) throw new Error("An employee cannot manage themselves.");
+        let cursor: string | null = manager.managerId;
+        const seen = new Set<string>();
+        while (cursor) {
+          if (cursor === employee.id) throw new Error("That reporting line would create a cycle.");
+          if (seen.has(cursor)) break;
+          seen.add(cursor);
+          cursor = getEmployee(companyId, cursor)?.managerId ?? null;
+        }
+      }
+      const departmentId =
+        "departmentId" in input ? text(input, "departmentId") ?? null : employee.departmentId;
+      if (departmentId && !listDepartments(companyId).some((department) => department.id === departmentId)) {
+        throw new Error("Department must belong to this company.");
+      }
       const patch = {
         name: text(input, "name") ?? employee.name,
         title: text(input, "title") ?? employee.title,
@@ -255,11 +278,14 @@ export async function runControlAction(
         allowedTools: tools.length ? tools : employee.allowedTools,
         spendLimitCents: num(input, "spendLimitCents") ?? employee.spendLimitCents,
         concurrencyLimit: num(input, "concurrencyLimit") ?? employee.concurrencyLimit,
+        managerId,
+        departmentId,
       };
       getDb()
         .prepare(
           `UPDATE employees SET name = ?, title = ?, role_instructions = ?, backend = ?, authority = ?,
-            allowed_tools = ?, spend_limit_cents = ?, concurrency_limit = ?, updated_at = ?
+            allowed_tools = ?, spend_limit_cents = ?, concurrency_limit = ?, manager_id = ?,
+            department_id = ?, updated_at = ?
            WHERE company_id = ? AND id = ?`,
         )
         .run(
@@ -271,6 +297,8 @@ export async function runControlAction(
           JSON.stringify(patch.allowedTools),
           Math.max(0, Math.round(patch.spendLimitCents)),
           Math.max(1, Math.round(patch.concurrencyLimit)),
+          patch.managerId,
+          patch.departmentId,
           new Date().toISOString(),
           companyId,
           employee.id,
@@ -281,7 +309,11 @@ export async function runControlAction(
         actorId,
         type: "employee.updated",
         summary: `OpenMaus updated ${patch.name} (${patch.title}, authority ${patch.authority}, backend ${patch.backend}).`,
-        payload: { employeeId: employee.id },
+        payload: {
+          employeeId: employee.id,
+          managerId: patch.managerId,
+          departmentId: patch.departmentId,
+        },
       });
       return { employee: getEmployee(companyId, employee.id) };
     }

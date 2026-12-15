@@ -135,6 +135,31 @@ test("status and root.status are read-only and cannot re-grant root", async () =
   assert.equal(getStandingApproval(companyId).granted, true, "root.ensure is the explicit write action");
 });
 
+test("employees.update can change a reporting line and rejects an invalid manager", async () => {
+  const session = {
+    company: getCompany(companyId)!,
+    owner,
+    sessionId: "test-reporting-line",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const employees = listEmployees(companyId);
+  const ceo = employees.find((employee) => /chief executive/i.test(employee.title))!;
+  const developer = employees.find((employee) => /web developer/i.test(employee.title))!;
+  assert.notEqual(developer.managerId, ceo.id);
+
+  await runControlAction(session, "employees.update", { employeeId: developer.id, managerId: ceo.id });
+  assert.equal(getEmployee(companyId, developer.id)!.managerId, ceo.id);
+
+  await assert.rejects(
+    () => runControlAction(session, "employees.update", { employeeId: developer.id, managerId: "emp_missing" }),
+    /Manager must be an active employee/,
+  );
+  await assert.rejects(
+    () => runControlAction(session, "employees.update", { employeeId: developer.id, managerId: developer.id }),
+    /cannot manage themselves/,
+  );
+});
+
 test("the root controller runs host commands from the host root", async () => {
   if (process.platform === "win32") return;
   const result = await runOpenMausHostCommand(companyId, "pwd", { timeoutMs: 5_000 });

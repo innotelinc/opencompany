@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { getConfig } from "@/lib/config";
-import { getProviderModel } from "@/lib/domain/provider";
-import { getStoredModelHealth, LIVENESS_TTL_MS } from "@/lib/engine/model-health";
-import { orderDispatchModels } from "@/lib/engine/model-status";
+import { getProviderModel, setProviderModel } from "@/lib/domain/provider";
+import { recordActivity } from "@/lib/domain/repo";
+import { getStoredModelHealth, LIVENESS_TTL_MS, probeModels, recordModelHealth } from "@/lib/engine/model-health";
+import { listGatewayProviders } from "@/lib/engine/gateway-models";
+import { liveCandidates, orderDispatchModels, sampleModels } from "@/lib/engine/model-status";
 import { browserAvailability, openBrowserSession } from "@/lib/computers/browser";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
@@ -320,6 +322,46 @@ function systemPrompt(input: AgentRunInput): string {
     .join("\n\n");
 }
 
+/**
+ * Recheck the live gateway catalogue and pick a route that answers now.
+ *
+ * Stored model names and health answers go stale: an operator or gateway can
+ * retire a route, and a provider connection can lose its credentials. When the
+ * configured models cannot answer, this probes the gateway's current chat routes
+ * and saves the first live one as provider.model, so the next run starts there.
+ */
+async function discoverLiveModel(companyId: string, tried: readonly string[]): Promise<string | null> {
+  const catalogue = await listGatewayProviders();
+  if (!catalogue.ok) return null;
+  const skip = new Set(tried);
+  const samples = [
+    ...new Set(
+      catalogue.providers.flatMap((provider) =>
+        sampleModels(
+          provider.models.filter((model) => !skip.has(model)),
+          3,
+        ),
+      ),
+    ),
+  ];
+  if (samples.length === 0) return null;
+  const probes = await probeModels(samples, 12);
+  recordModelHealth(companyId, probes);
+  const health = Object.fromEntries(probes.map((entry) => [entry.model, entry]));
+  const model = liveCandidates(catalogue.providers, health, tried)[0] ?? null;
+  if (!model) return null;
+  const previous = getProviderModel(companyId);
+  setProviderModel({ companyId, model });
+  recordActivity({
+    companyId,
+    actorType: "system",
+    type: "provider.model_changed",
+    summary: `Gateway recheck selected ${model}; the configured model was unavailable.`,
+    payload: { model, previous },
+  });
+  return model;
+}
+
 async function callModel(
   messages: ChatMessage[],
   tools: Record<string, unknown>[],
@@ -335,102 +377,111 @@ async function callModel(
   // The owner's gateway choice comes first; the configured model and its
   // fallbacks stay behind it so a run still has somewhere to go. A route the
   // last check proved gone is skipped rather than spending a request on a 404.
-  const models = orderDispatchModels(
-    [getProviderModel(companyId), config.model, ...config.modelFallbacks].filter(
-      (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
-    ),
-    getStoredModelHealth(companyId),
-    LIVENESS_TTL_MS,
+  const configured = [getProviderModel(companyId), config.model, ...config.modelFallbacks].filter(
+    (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
   );
+  let models = orderDispatchModels(configured, getStoredModelHealth(companyId), LIVENESS_TTL_MS);
+  const tried: string[] = [];
   let lastError = "Model provider returned no usable message.";
   let authError: string | null = null;
   let cooldownMs = 0;
-  for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1_200 * attempt));
-      let response: Response;
-      try {
-        response = await fetch(`${config.openai.baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${config.openai.apiKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            messages,
-            tools,
-            tool_choice: "auto",
-            temperature: 0.2,
-          }),
-          signal,
-        });
-      } catch (error) {
-        // A dropped connection or DNS failure is infrastructure, not a failed
-        // deliverable. Surface it as an unavailable provider so the worker backs
-        // off, rather than blaming the employee and burning their attempts.
-        if (signal.aborted) throw error;
-        lastError = `Model provider unreachable: ${error instanceof Error ? error.message : String(error)}`;
-        cooldownMs = Math.max(cooldownMs, 5_000);
-        continue;
-      }
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        lastError = `Model provider returned ${response.status} for ${model}: ${body.slice(0, 300) || response.statusText}`;
-        const wait = cooldownMsFrom(body, response.headers.get("retry-after"));
-        // A rejected credential or a retired route never succeeds on a retry:
-        // remember it, try the next configured model, and surface it as a
-        // configuration fault instead of cooling down forever.
-        if (authFailure(response.status, body)) {
-          authError = lastError;
-          break;
-        }
-        // An unknown model or a bad request is not a cooldown either. Move on to
-        // the next model rather than repeating the same rejection.
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) break;
-        // Rate limits and gateway errors are transient; try the next model, and
-        // remember the cooldown so the worker can wait it out.
-        if (response.status === 429 || response.status >= 500) {
-          cooldownMs = Math.max(cooldownMs, wait);
+  let rechecked = false;
+  for (;;) {
+    for (const model of models) {
+      if (!tried.includes(model)) tried.push(model);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1_200 * attempt));
+        let response: Response;
+        try {
+          response = await fetch(`${config.openai.baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${config.openai.apiKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages,
+              tools,
+              tool_choice: "auto",
+              temperature: 0.2,
+            }),
+            signal,
+          });
+        } catch (error) {
+          // A dropped connection or DNS failure is infrastructure, not a failed
+          // deliverable. Surface it as an unavailable provider so the worker backs
+          // off, rather than blaming the employee and burning their attempts.
+          if (signal.aborted) throw error;
+          lastError = `Model provider unreachable: ${error instanceof Error ? error.message : String(error)}`;
+          cooldownMs = Math.max(cooldownMs, 5_000);
           continue;
         }
-        throw new ProviderUnavailableError(lastError, wait);
+        if (!response.ok) {
+          const body = await response.text().catch(() => "");
+          lastError = `Model provider returned ${response.status} for ${model}: ${body.slice(0, 300) || response.statusText}`;
+          const wait = cooldownMsFrom(body, response.headers.get("retry-after"));
+          // A rejected credential or a retired route never succeeds on a retry:
+          // remember it, try the next configured model, and then recheck the
+          // gateway before giving up on the run.
+          if (authFailure(response.status, body)) {
+            authError = lastError;
+            break;
+          }
+          // An unknown model or a bad request is not a cooldown either. Move on to
+          // the next model rather than repeating the same rejection.
+          if (response.status >= 400 && response.status < 500 && response.status !== 429) break;
+          // Rate limits and gateway errors are transient; try the next model, and
+          // remember the cooldown so the worker can wait it out.
+          if (response.status === 429 || response.status >= 500) {
+            cooldownMs = Math.max(cooldownMs, wait);
+            continue;
+          }
+          throw new ProviderUnavailableError(lastError, wait);
+        }
+        let payload: {
+          choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+        try {
+          payload = (await response.json()) as typeof payload;
+        } catch {
+          lastError = `Model provider returned an unreadable response for ${model}.`;
+          continue;
+        }
+        const message = payload.choices?.[0]?.message;
+        if (!message || (!message.content && !message.tool_calls?.length)) {
+          lastError = `Model provider returned an empty message for ${model}.`;
+          continue;
+        }
+        return {
+          message: {
+            role: "assistant" as const,
+            content: message.content ?? null,
+            tool_calls: message.tool_calls,
+          },
+          usage: {
+            tokensIn: payload.usage?.prompt_tokens ?? 0,
+            tokensOut: payload.usage?.completion_tokens ?? 0,
+          },
+        };
       }
-      let payload: {
-        choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      try {
-        payload = (await response.json()) as typeof payload;
-      } catch {
-        lastError = `Model provider returned an unreadable response for ${model}.`;
-        continue;
-      }
-      const message = payload.choices?.[0]?.message;
-      if (!message || (!message.content && !message.tool_calls?.length)) {
-        lastError = `Model provider returned an empty message for ${model}.`;
-        continue;
-      }
-      return {
-        message: {
-          role: "assistant" as const,
-          content: message.content ?? null,
-          tool_calls: message.tool_calls,
-        },
-        usage: {
-          tokensIn: payload.usage?.prompt_tokens ?? 0,
-          tokensOut: payload.usage?.completion_tokens ?? 0,
-        },
-      };
     }
+    if (rechecked) break;
+    rechecked = true;
+    const live = await discoverLiveModel(companyId, tried);
+    if (!live) break;
+    models = [live];
+    authError = null;
+    cooldownMs = 0;
   }
   if (authError) {
     throw new ProviderAuthError(
-      `${authError} (models tried: ${models.join(", ")}). Choose a working model from the gateway in Administration → Model provider.`,
-      models[models.length - 1] ?? "",
+      `${authError} (models tried: ${tried.join(", ") || "none"}). Choose a working model from the gateway in Administration → Model provider.`,
+      tried[tried.length - 1] ?? "",
     );
   }
-  throw new ProviderUnavailableError(`${lastError} (models tried: ${models.join(", ")})`, cooldownMs);
+  throw new ProviderUnavailableError(`${lastError} (models tried: ${tried.join(", ") || "none"})`, cooldownMs);
 }
 
 /**
