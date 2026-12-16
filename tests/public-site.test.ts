@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runChecks } from "../src/lib/engine/checks";
+import { pickEntryFile } from "../src/lib/engine/artifacts";
 import { renderPublicSite } from "../src/lib/public-site/site";
 import { isPublicSiteTask } from "../src/lib/public-site/task";
 
@@ -18,6 +19,16 @@ test("company site tasks update the canonical public site", () => {
   assert.equal(isPublicSiteTask("Public site: improvement pass"), true);
   assert.equal(isPublicSiteTask("Independently review: Update company site to Innotel Labs design"), true);
   assert.equal(isPublicSiteTask("Build a website for a customer"), false);
+});
+
+test("websites always use index.html as the entry page", () => {
+  assert.equal(
+    pickEntryFile(["about.html", "contact.html", "index.html", "style.css"], "about.html"),
+    "index.html",
+    "index.html wins over file order and a suggested page",
+  );
+  assert.equal(pickEntryFile(["about.html", "style.css"], "about.html"), "about.html");
+  assert.equal(pickEntryFile([], undefined), "index.html");
 });
 
 test("the React public site ships the same files and passes the deliverable checks", () => {

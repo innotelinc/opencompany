@@ -57,7 +57,7 @@ import { clearProviderOutage, getProviderHealth, recordProviderAuthFailure, reco
 import { evaluateAction } from "@/lib/policy";
 import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
 import { ComputerBusyError, EmployeeWorkspace } from "@/lib/computers/workspace";
-import { persistFiles, readArtifactFiles } from "@/lib/engine/artifacts";
+import { persistFiles, pickEntryFile, readArtifactFiles } from "@/lib/engine/artifacts";
 import { checkPublicSite } from "@/lib/public-site/uptime";
 import { isPublicSiteTask } from "@/lib/public-site/task";
 import { ALL_CHECKS, checksPassed, runChecks } from "@/lib/engine/checks";
@@ -1166,13 +1166,16 @@ async function handleWork(input: {
   });
   const checks = runChecks(files, [...(task.requiredChecks ?? []), ...(outcome.requiredChecks ?? [])]);
   const passed = checksPassed(checks);
+  const entryFile = isPublicSite
+    ? "index.html"
+    : pickEntryFile(files.keys(), outcome.deliverable.entryFile);
 
   addDeliverableVersion({
     companyId,
     deliverableId: deliverable.id,
     artifactPath: persisted.artifactPath,
     manifest: persisted.manifest,
-    entryFile: outcome.deliverable.entryFile,
+    entryFile,
     notes: outcome.deliverable.notes,
     checks,
     checksPassed: passed,

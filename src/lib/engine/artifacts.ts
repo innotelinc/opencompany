@@ -34,6 +34,18 @@ export function persistFiles(input: {
   return { artifactPath: dir, manifest };
 }
 
+/**
+ * Pick the entry file for a deliverable. Websites always open index.html when it
+ * exists, regardless of file order or an agent-suggested page.
+ */
+export function pickEntryFile(fileNames: Iterable<string>, requested?: string): string {
+  const names = [...fileNames];
+  if (names.includes("index.html")) return "index.html";
+  const cleaned = requested?.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (cleaned && names.includes(cleaned)) return cleaned;
+  return names[0] ?? "index.html";
+}
+
 export function readArtifactFiles(artifactPath: string): Map<string, string> {
   const files = new Map<string, string>();
   if (!fs.existsSync(artifactPath)) return files;

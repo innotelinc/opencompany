@@ -8,7 +8,7 @@ import { liveCandidates, orderDispatchModels, sampleModels } from "@/lib/engine/
 import { browserAvailability, openBrowserSession } from "@/lib/computers/browser";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
-import { readArtifactFiles } from "@/lib/engine/artifacts";
+import { pickEntryFile, readArtifactFiles } from "@/lib/engine/artifacts";
 import { isPublicSiteTask } from "@/lib/public-site/task";
 import type { DeliverableVersion } from "@/lib/domain/types";
 
@@ -595,7 +595,7 @@ export class LlmBackend implements AgentBackend {
               ? {
                   name: value.deliverableName,
                   kind: value.deliverableKind ?? "document",
-                  entryFile: value.entryFile ?? Object.keys(files)[0] ?? "index.html",
+                  entryFile: pickEntryFile(Object.keys(files), value.entryFile),
                   notes: value.notes ?? "",
                   files,
                 }
