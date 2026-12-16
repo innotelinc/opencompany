@@ -102,9 +102,9 @@ const finishSchema = z.object({
   plan: planSchema.optional(),
 });
 
-type ToolCall = { id: string; function: { name: string; arguments: string } };
+type ToolCall = { id: string; type?: string; function: { name: string; arguments: string } };
 
-interface ChatMessage {
+export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
   tool_calls?: ToolCall[];
@@ -362,7 +362,7 @@ async function discoverLiveModel(companyId: string, tried: readonly string[]): P
   return model;
 }
 
-async function callModel(
+export async function callModel(
   messages: ChatMessage[],
   tools: Record<string, unknown>[],
   signal: AbortSignal,

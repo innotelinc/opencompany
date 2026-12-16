@@ -177,8 +177,12 @@ the LAN; the container itself serves plain HTTP.
 
 ## 4. One console: CopilotKit + OpenMaus + OPENco.
 
-`src/app/api/copilotkit/route.ts` stays the single runtime. Three actions are
-added in `src/components/ChatPanel.tsx`:
+`src/app/api/copilotkit/route.ts` stays the single runtime. Its adapter
+(`src/lib/engine/copilotkit-adapter.ts`) sends the owner's message to the
+OpenMaus root controller (Dean), which acts through the OpenCompany MCP tools
+and audit trail. When OpenMausBot is unavailable or Dean is busy, it falls back
+to OpenCompany's live gateway model selection (`provider.model` plus a live
+route recheck). Three actions are added in `src/components/ChatPanel.tsx`:
 
 | Action | Calls |
 |---|---|

@@ -29,6 +29,7 @@ export interface OpenMausMessage {
   id: string;
   kind: string;
   text?: string;
+  role?: string;
   createdAt?: string;
   from?: { botId?: string; personId?: string; kind?: string };
 }

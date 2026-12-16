@@ -169,7 +169,7 @@ export default function ChatPanel({
       <div className="chat-wrap">
         <div className="chat-fallback">
           <p style={{ marginTop: 0 }}>Owner chat is not configured.</p>
-          <p className="small">{reason ?? "Set OPENAI_API_KEY to enable the CopilotKit assistant."}</p>
+          <p className="small">{reason ?? "Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant."}</p>
           <p className="small">
             Everything in the product still works without it: briefs, decisions, approvals, reviews and reports use
             the forms and buttons, and the deterministic backend performs real file work and real checks.
@@ -186,7 +186,7 @@ export default function ChatPanel({
           labels={{
             title: "Owner console",
             initial:
-              "I'm your company interface. Ask what the team is doing, submit a brief, approve a pending action, or stop the company.",
+              "I'm Dean, your OpenMaus root controller and company interface. Ask what the team is doing, submit a brief, approve a pending action, or stop the company.",
           }}
         />
       </CopilotKit>

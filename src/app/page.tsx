@@ -25,7 +25,8 @@ export default async function BoardroomPage() {
   const activeTasks = dash.tasks.filter((task) => ["running", "pending", "awaiting_review", "awaiting_approval"].includes(task.status));
   const completed = dash.byStatus.completed ?? 0;
 
-  const chatEnabled = Boolean(getConfig().openai.apiKey);
+  const chatConfig = getConfig();
+  const chatEnabled = Boolean(chatConfig.openai.apiKey || chatConfig.integrations.openmaus.baseUrl);
   const snapshot = {
     company: company.name,
     mission: company.mission,
@@ -207,7 +208,7 @@ export default async function BoardroomPage() {
             <ChatPanel
               snapshot={snapshot}
               enabled={chatEnabled}
-              reason="Set OPENAI_API_KEY to enable the CopilotKit assistant. Forms and buttons work without it."
+              reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and buttons work without it."
             />
           </Panel>
 
