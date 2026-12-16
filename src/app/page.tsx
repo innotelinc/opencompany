@@ -43,7 +43,8 @@ export default async function BoardroomPage() {
   };
 
   return (
-    <div className="stack" style={{ gap: 22 }}>
+    <div className="dashboard">
+      <div className="dashboard-screen">
       <header className="page-head">
         <div>
           <p className="eyebrow">Boardroom · {owner.name}, chair</p>
@@ -128,15 +129,16 @@ export default async function BoardroomPage() {
         </Panel>
       </div>
 
-      <Panel title="Chat with the company" hint="CopilotKit">
+      <Panel className="chat-panel" title="Chat with the company" hint="CopilotKit">
         <ChatPanel
           snapshot={snapshot}
           enabled={chatEnabled}
           reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and buttons work without it."
         />
       </Panel>
+      </div>
 
-      <div className="grid two">
+      <div className="grid two dashboard-lower">
         <div className="stack">
           <Panel
             title="Owner console"
