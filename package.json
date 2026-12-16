@@ -27,6 +27,7 @@
     "site:publish": "tsx scripts/publish-public-site.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "test:layout": "tsx --test tests/dashboard-layout.test.ts",
     "verify": "npm run typecheck && npm test"
   },
   "dependencies": {
