@@ -128,6 +128,7 @@ Licensing and upstream attribution: [docs/LICENSING.md](docs/LICENSING.md).
 | `npm run site:publish` | Publish `src/lib/public-site/site.tsx` to `/site` after its checks pass |
 | `npm test` | Policy, recovery, isolation and full-slice tests |
 | `npm run typecheck` | TypeScript, no emit |
+| `npm run check:remote` | Typecheck and tests in the running app container (needs no local `node_modules`; pass `-- --typecheck`, `-- --tests-only`, or test files) |
 | `npm run build` | Production Next.js build |
 
 ## Verified vs. simulated vs. not built
