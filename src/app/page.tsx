@@ -128,6 +128,14 @@ export default async function BoardroomPage() {
         </Panel>
       </div>
 
+      <Panel title="Chat with the company" hint="CopilotKit">
+        <ChatPanel
+          snapshot={snapshot}
+          enabled={chatEnabled}
+          reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and buttons work without it."
+        />
+      </Panel>
+
       <div className="grid two">
         <div className="stack">
           <Panel
@@ -204,14 +212,6 @@ export default async function BoardroomPage() {
         </div>
 
         <div className="stack">
-          <Panel title="Chat with the company" hint="CopilotKit">
-            <ChatPanel
-              snapshot={snapshot}
-              enabled={chatEnabled}
-              reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and buttons work without it."
-            />
-          </Panel>
-
           <Panel title="Activity" hint="Newest first">
             <ActivityFeed events={activity} />
           </Panel>

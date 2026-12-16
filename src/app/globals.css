@@ -96,7 +96,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 
 .sidebar-foot { margin-top: auto; display: grid; gap: 8px; font-size: 11.5px; color: var(--ink-faint); }
 
-.main { padding: 26px clamp(18px, 3.4vw, 46px) 80px; max-width: 1340px; width: 100%; }
+.main { padding: 26px clamp(18px, 3.4vw, 46px) 80px; max-width: 1340px; width: 100%; min-width: 0; }
 
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
 .page-head h1 { font-size: 29px; }
@@ -104,10 +104,11 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 .eyebrow { text-transform: uppercase; letter-spacing: 0.2em; font-size: 10.5px; color: var(--accent); margin: 0 0 8px; }
 
 .grid { display: grid; gap: 14px; }
-.grid.two { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-.grid.three { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.grid.four { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
-.stack { display: grid; gap: 14px; }
+.grid > *, .stack > * { min-width: 0; }
+.grid.two { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+.grid.three { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.grid.four { grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
+.stack { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .spread { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 
@@ -148,6 +149,9 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 18px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
   transition: border-color 0.18s ease, transform 0.18s ease;
 }
 .panel:hover { border-color: var(--line-bright); }
@@ -275,22 +279,22 @@ tr:last-child td { border-bottom: none; }
 .pre { white-space: pre-wrap; word-break: break-word; }
 .num { font-variant-numeric: tabular-nums; }
 
-.timeline { display: grid; gap: 10px; max-height: 360px; overflow: auto; padding-right: 4px; }
-.timeline-item { border-left: 1px solid var(--line-bright); padding-left: 12px; position: relative; }
+.timeline { display: grid; gap: 10px; max-height: 360px; overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
+.timeline-item { border-left: 1px solid var(--line-bright); padding-left: 12px; position: relative; min-width: 0; }
 .timeline-item::before {
   content: ""; position: absolute; left: -3px; top: 7px; width: 6px; height: 6px; border-radius: 50%;
   background: var(--accent-dim);
 }
 .timeline-item .when { font-size: 10px; color: var(--ink-faint); letter-spacing: 0.06em; }
-.timeline-item .what { font-size: 12.5px; }
+.timeline-item .what { font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word; }
 .timeline-item.policy { border-left-color: rgba(244, 193, 91, 0.45); }
 .timeline-item.policy::before { background: var(--brass); }
 .timeline-item.policy .when .badge { margin-left: 4px; padding: 1px 5px; }
-.policy-change { display: flex; gap: 8px; align-items: baseline; margin-top: 2px; font-size: 12px; }
-.policy-change .was { color: var(--ink-faint); text-decoration: line-through; }
+.policy-change { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin-top: 2px; font-size: 12px; min-width: 0; }
+.policy-change .was { color: var(--ink-faint); text-decoration: line-through; min-width: 0; overflow-wrap: anywhere; }
 .policy-change .arrow { color: var(--ink-faint); }
-.policy-change .now { color: var(--brass); }
-.policy-note { font-size: 11px; color: var(--ink-faint); margin-top: 2px; }
+.policy-change .now { color: var(--brass); min-width: 0; overflow-wrap: anywhere; }
+.policy-note { font-size: 11px; color: var(--ink-faint); margin-top: 2px; overflow-wrap: anywhere; }
 
 .progress { height: 5px; background: #1a212a; border-radius: 999px; overflow: hidden; }
 .progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-dim), var(--accent)); }
@@ -304,7 +308,7 @@ tr:last-child td { border-bottom: none; }
 .dot.error { background: var(--danger); }
 .dot.paused { background: var(--info); }
 
-.staff-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.staff-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 .staff-card {
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -356,7 +360,10 @@ details[open] summary { margin-bottom: 10px; color: var(--ink); }
 .preview-frame { width: 100%; height: 420px; border: 1px solid var(--line-bright); border-radius: var(--radius-sm); background: #fff; }
 
 .chat-wrap {
-  height: 520px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: clamp(360px, 58vh, 560px);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
@@ -371,15 +378,32 @@ details[open] summary { margin-bottom: 10px; color: var(--ink); }
   --copilot-kit-muted-color: var(--ink-faint);
 }
 
+.chat-wrap .copilotKitChat,
+.chat-wrap .copilotKitChatBody,
+.chat-wrap .copilotKitMessages,
+.chat-wrap .copilotKitMessagesContainer,
+.chat-wrap .copilotKitMessagesFooter,
+.chat-wrap .copilotKitInputContainer,
 .chat-wrap .copilotKitInput {
-  width: 100%; min-height: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.chat-wrap .copilotKitChat { height: 100%; }
+.chat-wrap .copilotKitChatBody { min-height: 0; }
+.chat-wrap .copilotKitMessages { overflow-y: auto; overflow-x: hidden; }
+.chat-wrap .copilotKitMessagesContainer { padding-left: 16px; padding-right: 16px; }
+.chat-wrap .copilotKitMessage { min-width: 0; overflow-wrap: anywhere; }
+
+.chat-wrap .copilotKitInput {
+  width: 100%; min-width: 0; min-height: 0;
   border-radius: var(--radius);
   border: 1px solid var(--line-bright);
   background: #0b0f14;
   padding: 10px 12px;
 }
 .chat-wrap .copilotKitInput > textarea {
-  color: var(--ink); min-height: 3rem; max-height: 9rem;
+  color: var(--ink); min-width: 0; width: 100%; min-height: 3rem; max-height: 9rem;
   overflow-y: auto; resize: none; scrollbar-width: thin;
   scrollbar-color: var(--line-bright) transparent;
 }

@@ -1,5 +1,7 @@
 import { addSeconds, getDb, newId, nowIso } from "@/lib/db";
 import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
+import { ALL_CHECKS } from "@/lib/engine/checks";
+import { isPublicSiteTask } from "@/lib/public-site/task";
 import {
   createEmployee as createEmployeeRecord,
   createGoal,
@@ -532,7 +534,9 @@ export function createAdHocTask(input: {
     description: input.description,
     kind: "work",
     acceptanceCriteria: criteria,
-    requiredChecks: ["files_exist"],
+    // The company's own site must clear every public-site check, including
+    // when the owner assigns a one-off pass directly to an employee.
+    requiredChecks: isPublicSiteTask(input.title) ? [...ALL_CHECKS] : ["files_exist"],
     assigneeId: employee.id,
     status: "pending",
   });
