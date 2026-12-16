@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runChecks } from "../src/lib/engine/checks";
 import { renderPublicSite } from "../src/lib/public-site/site";
+import { isPublicSiteTask } from "../src/lib/public-site/task";
 
 const facts = {
   customer: "OPENco.",
@@ -10,6 +11,14 @@ const facts = {
   primaryColor: "#1f3d34",
   accentColor: "#d8a24a",
 };
+
+test("company site tasks update the canonical public site", () => {
+  assert.equal(isPublicSiteTask("Update company site to Innotel Labs design with innotel.tech aesthetic"), true);
+  assert.equal(isPublicSiteTask("Open the company website"), true);
+  assert.equal(isPublicSiteTask("Public site: improvement pass"), true);
+  assert.equal(isPublicSiteTask("Independently review: Update company site to Innotel Labs design"), true);
+  assert.equal(isPublicSiteTask("Build a website for a customer"), false);
+});
 
 test("the React public site ships the same files and passes the deliverable checks", () => {
   const files = renderPublicSite(facts);

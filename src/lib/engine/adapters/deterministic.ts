@@ -2,6 +2,7 @@ import { describeError } from "@/lib/errors";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS } from "@/lib/engine/checks";
 import { renderPublicSite } from "@/lib/public-site/site";
+import { isPublicSiteTask } from "@/lib/public-site/task";
 import type { CheckResult } from "@/lib/domain/types";
 
 /**
@@ -536,7 +537,7 @@ export class DeterministicBackend implements AgentBackend {
 
     // The company's own public face. A dedicated generator so the site describes
     // the company rather than reusing customer-service copy.
-    if (input.task.kind === "work" && /public site/i.test(input.task.title) && !/availability watch/i.test(input.task.title)) {
+    if (input.task.kind === "work" && isPublicSiteTask(input.task.title) && !/availability watch/i.test(input.task.title)) {
       const files = publicSiteFiles(facts);
       for (const [name, body] of Object.entries(files)) input.workspace.writeFile(name, body);
       return {

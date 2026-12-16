@@ -10,6 +10,7 @@ import {
   createTask,
   getCompany,
   getComputerForEmployee,
+  getDeliverable,
   createExternalAction,
   findDeployDecision,
   getDeliverableByName,
@@ -58,6 +59,7 @@ import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
 import { ComputerBusyError, EmployeeWorkspace } from "@/lib/computers/workspace";
 import { persistFiles, readArtifactFiles } from "@/lib/engine/artifacts";
 import { checkPublicSite } from "@/lib/public-site/uptime";
+import { isPublicSiteTask } from "@/lib/public-site/task";
 import { ALL_CHECKS, checksPassed, runChecks } from "@/lib/engine/checks";
 import { DeterministicBackend } from "@/lib/engine/adapters/deterministic";
 import { LlmBackend, ProviderAuthError, ProviderUnavailableError, RunStoppedError } from "@/lib/engine/adapters/llm";
@@ -212,7 +214,7 @@ function runDueRoutines(companyId: string): string[] {
       // The availability watch is the exception: it reports an observation, not an
       // artifact, so asking it for the site checks is what pushed it to re-submit
       // (and publish) the whole site every fifteen minutes.
-      requiredChecks: isAvailabilityWatch(routine.name) ? [] : /public site/i.test(routine.name) ? [...ALL_CHECKS] : [],
+      requiredChecks: isAvailabilityWatch(routine.name) ? [] : isPublicSiteTask(routine.name) ? [...ALL_CHECKS] : [],
       status: "pending",
       idempotencyKey: `routine:${routine.id}:${routine.nextRunAt}`,
     });
@@ -643,7 +645,7 @@ export async function executeClaimedRun(input: {
           const reviewed = getDeliverableForReviewedTask(companyId, task.reviewOfTaskId);
           return reviewed ? latestDeliverableVersion(companyId, reviewed.id) : null;
         })()
-      : /public site/i.test(task.title)
+      : isPublicSiteTask(task.title)
         ? (() => {
             const site = getDeliverableByName(companyId, PUBLIC_SITE_DELIVERABLE_NAME);
             return site
@@ -1124,7 +1126,7 @@ async function handleWork(input: {
   }
   // Public-site passes must update the one canonical site that /site serves,
   // not a new model-named deliverable each hour.
-  const isPublicSite = /public site/i.test(task.title);
+  const isPublicSite = isPublicSiteTask(task.title);
   const deliverableName = isPublicSite ? PUBLIC_SITE_DELIVERABLE_NAME : outcome.deliverable.name;
   let deliverable = isPublicSite
     ? getDeliverableByName(companyId, deliverableName)
@@ -1361,10 +1363,12 @@ function handleReview(input: {
   // task: an improvement pass writes a new version of it. Resolve that by name
   // so a pass's review inspects the site that exists instead of failing on a
   // task-scoped lookup and asking for another review on every retry.
-  const deliverable =
-    getDeliverableForTask(companyId, reviewed.id) ??
-    (/^Public site\b/i.test(reviewed.title) ? getDeliverableByName(companyId, PUBLIC_SITE_DELIVERABLE_NAME) : null) ??
-    getDeliverableForReviewedTask(companyId, reviewed.id);
+  const deliverable = isPublicSiteTask(reviewed.title)
+    ? getDeliverableByName(companyId, PUBLIC_SITE_DELIVERABLE_NAME) ??
+      getDeliverableForTask(companyId, reviewed.id) ??
+      getDeliverableForReviewedTask(companyId, reviewed.id)
+    : getDeliverableForTask(companyId, reviewed.id) ??
+      getDeliverableForReviewedTask(companyId, reviewed.id);
   const version = deliverable ? latestDeliverableVersion(companyId, deliverable.id) : null;
   if (!deliverable || !version) {
     // Nothing to inspect is a dead end, not a transient error: retrying only
@@ -1443,7 +1447,7 @@ function handleReview(input: {
 // ---------------------------------------------------------------------------
 
 function requestDeploymentDecision(companyId: string, reviewed: Task, deliverableId: string, version: number) {
-  const deliverable = getDeliverableForTask(companyId, reviewed.id);
+  const deliverable = getDeliverable(companyId, deliverableId);
   if (!deliverable) return;
   const manifest = latestDeliverableVersion(companyId, deliverableId)?.manifest ?? [];
   const target = deploymentTargetLabel(deliverable.name === PUBLIC_SITE_DELIVERABLE_NAME);

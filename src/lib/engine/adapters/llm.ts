@@ -9,6 +9,7 @@ import { browserAvailability, openBrowserSession } from "@/lib/computers/browser
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
 import { readArtifactFiles } from "@/lib/engine/artifacts";
+import { isPublicSiteTask } from "@/lib/public-site/task";
 import type { DeliverableVersion } from "@/lib/domain/types";
 
 export class ProviderUnavailableError extends Error {
@@ -304,7 +305,7 @@ function systemPrompt(input: AgentRunInput): string {
           .map((member) => `${member.name} (${member.title})`)
           .join("; ")}. Every task needs explicit acceptance criteria. Keep it to the smallest plan that meets the goal. Assign each check only to the task that produces the artifact it inspects: HTML checks (files_exist, html_structure, balanced_tags, internal_links, stylesheet_present, accessibility_basics, customer_requirements_covered) belong on the website-build task, which must also require no_placeholder_text; research, review and operations report tasks should require files_exist and no_placeholder_text.`
       : "",
-    /public site/i.test(task.title) && !availabilityWatch
+    isPublicSiteTask(task.title) && !availabilityWatch
       ? `This is the company's OWN public site, served at /site. Build OPENco.'s site from the "Public site brief" knowledge; do not continue a customer site and ignore unrelated files already in your workspace. Name the deliverable exactly "OPENco. public site". finish merges the files you write onto the last passing site, so improving one page is enough; keep every relative href valid and do not invent pages that will not exist.`
       : "",
     input.task.kind === "review"
@@ -568,7 +569,7 @@ export class LlmBackend implements AgentBackend {
           }
           // An improvement pass may touch one page; carry the last passing site
           // forward so untouched pages and their links stay valid.
-          if (/public site/i.test(input.task.title) && input.upstream) {
+          if (isPublicSiteTask(input.task.title) && input.upstream) {
             for (const [name, body] of readArtifactFiles(input.upstream.artifactPath)) {
               if (!(name in files)) files[name] = body;
             }
@@ -652,7 +653,7 @@ export class LlmBackend implements AgentBackend {
                 // Skip files that cannot be read as text.
               }
             }
-            if (/public site/i.test(input.task.title) && input.upstream) {
+            if (isPublicSiteTask(input.task.title) && input.upstream) {
               for (const [name, body] of readArtifactFiles(input.upstream.artifactPath)) {
                 if (!files.has(name)) files.set(name, body);
               }
