@@ -245,6 +245,7 @@ export default async function OrganizationPage() {
         </Panel>
 
         <Panel title="Boundaries" hint="Server-enforced">
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -271,6 +272,7 @@ export default async function OrganizationPage() {
               ))}
             </tbody>
           </table>
+          </div>
           <p className="tiny faint" style={{ marginTop: 10 }}>
             Guarded keeps an allowlist and the workspace boundary. YOLO runs any command inside that workspace. Host
             control runs from the host root and can change the machine — the application&apos;s own provider keys stay out

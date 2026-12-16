@@ -411,10 +411,14 @@ export function SpendLimitEditor({
   }
 
   if (!editing) {
+    const dollars = (spendLimitCents / 100).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
     return (
       <span className="spend-limit">
-        <span className="small">${(spendLimitCents / 100).toFixed(2)}</span>
-        <span className="tiny faint">({spendLimitCents}¢)</span>
+        <span className="small">${dollars}</span>
+        <span className="tiny faint">({spendLimitCents.toLocaleString("en-US")}¢)</span>
         <button
           className="btn ghost small"
           type="button"
@@ -435,7 +439,9 @@ export function SpendLimitEditor({
         <input
           type="number"
           min={0}
+          max={100_000_000}
           step={100}
+          inputMode="numeric"
           value={value}
           aria-label="Spending limit in cents"
           onChange={(event) => setValue(event.target.value)}
@@ -456,6 +462,7 @@ export function SpendLimitEditor({
           Cancel
         </button>
       </span>
+      <span className="tiny faint">Whole cents — 100000 = $1,000.00</span>
       {error ? (
         <span className="tiny" style={{ color: "var(--danger)" }}>
           {error}

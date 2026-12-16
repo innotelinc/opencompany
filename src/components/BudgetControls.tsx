@@ -200,6 +200,7 @@ export function QuarterReview({ review }: { review: QuarterReviewShape }) {
         </div>
       </div>
 
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>
@@ -235,6 +236,7 @@ export function QuarterReview({ review }: { review: QuarterReviewShape }) {
           })}
         </tbody>
       </table>
+      </div>
 
       <p className="tiny faint" style={{ margin: 0 }}>
         A quarter is a quarter of the yearly budget. This is the number to adjust the budget against at the end of a

@@ -170,6 +170,7 @@ export default async function AdministrationPage() {
           <p className="tiny faint" style={{ margin: "0 0 8px" }}>
             {(budget.modelTokensIn + budget.modelTokensOut).toLocaleString()} tokens recorded across the ledger.
           </p>
+          <div className="table-scroll">
           <table>
             <thead><tr><th>Kind</th><th>Category</th><th className="num">Cents</th><th>Note</th></tr></thead>
             <tbody>
@@ -184,6 +185,7 @@ export default async function AdministrationPage() {
               ))}
             </tbody>
           </table>
+          </div>
           <p className="tiny faint" style={{ marginTop: 10 }}>
             Nothing here throttles the team: the figure is for comparison, and work continues past it. Verified provider
             charges appear only when a provider reports them, so token usage is recorded without inventing a dollar
@@ -234,6 +236,7 @@ export default async function AdministrationPage() {
 
       <div className="grid two">
         <Panel title="Policies" hint="Server-enforced at dispatch">
+          <div className="table-scroll">
           <table>
             <thead><tr><th>Key</th><th>Value</th></tr></thead>
             <tbody>
@@ -245,6 +248,7 @@ export default async function AdministrationPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </Panel>
 
         <Panel title="Checks available to tasks" hint="Real inspections">
@@ -270,6 +274,7 @@ export default async function AdministrationPage() {
           }
         >
           {external.length === 0 ? <Empty>No external action has been approved yet.</Empty> : (
+            <div className="table-scroll">
             <table>
               <thead><tr><th>Kind</th><th>Target</th><th>Status</th><th>Result</th></tr></thead>
               <tbody>
@@ -287,6 +292,7 @@ export default async function AdministrationPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
           <p className="tiny faint" style={{ marginTop: 10 }}>
             A row left in <code>executing</code> is marked uncertain after five minutes and is never retried

@@ -1,0 +1,40 @@
+name: Platform browser checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/platform-browser.e2e.ts"
+      - "tests/helpers.ts"
+      - "scripts/seed.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/platform-browser.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/platform-browser.e2e.ts"
+      - "tests/helpers.ts"
+      - "scripts/seed.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/platform-browser.yml"
+  workflow_dispatch:
+
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm run test:browser

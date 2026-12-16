@@ -32,6 +32,7 @@ import {
   updateTask,
 } from "../src/lib/domain/repo";
 import { employeeScorecards } from "../src/lib/domain/scorecards";
+import { reviewDeliverables } from "../src/lib/domain/review";
 import {
   createShareLink,
   listShareLinks,
@@ -243,6 +244,36 @@ test("new employees start with a 100K-cent spending limit that can be edited", (
 
   updateEmployeeSpendLimit(companyId, created.id, 250_000);
   assert.equal(getEmployee(companyId, created.id)?.spendLimitCents, 250_000);
+});
+
+test("a pending decision appears only on the deliverable it targets", () => {
+  const employee = listEmployees(companyId)[0];
+  assert.ok(employee);
+  const target = createDeliverable({
+    companyId,
+    projectId: null,
+    taskId: null,
+    name: "Decision target deliverable",
+    kind: "report",
+  });
+  createDecision({
+    companyId,
+    requestedByEmployeeId: employee.id,
+    taskId: null,
+    projectId: null,
+    kind: "public_deploy",
+    title: "Only my deliverable",
+    businessReason: "Checks that a null project does not attach the decision to the public site too.",
+    action: { deliverableId: target.id },
+    actionHash: "decision-target-hash",
+    risk: "medium",
+  });
+  const items = reviewDeliverables(companyId);
+  const siteItem = items.find((item) => item.isPublicSite);
+  const targetItem = items.find((item) => item.id === target.id);
+  assert.ok(siteItem, "the public site deliverable exists");
+  assert.equal(targetItem?.pendingDecision?.title, "Only my deliverable");
+  assert.equal(siteItem.pendingDecision, null, "the public site must not show another deliverable's decision");
 });
 
 test("brief templates are complete starting points and share URLs use their own mount", () => {

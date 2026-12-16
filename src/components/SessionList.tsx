@@ -63,6 +63,7 @@ export function SessionList({ sessions, currentSessionId }: { sessions: SessionR
 
   return (
     <div className="stack" style={{ gap: 8 }}>
+      <div className="table-scroll">
       <table>
         <thead>
           <tr>
@@ -100,6 +101,7 @@ export function SessionList({ sessions, currentSessionId }: { sessions: SessionR
           })}
         </tbody>
       </table>
+      </div>
       {error ? (
         <p className="tiny" style={{ color: "var(--danger)", margin: 0 }}>
           {error}

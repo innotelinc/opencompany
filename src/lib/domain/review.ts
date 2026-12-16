@@ -59,11 +59,17 @@ export function reviewDeliverables(companyId: string): DeliverableReviewItem[] {
     const decision =
       pending.find((candidate) => {
         const action = candidate.action as Record<string, unknown>;
-        if (action.deliverableId === deliverable.id) return true;
-        if (action.deliverableName === deliverable.name) return true;
-        return Boolean(
-          isPublicSite && candidate.kind === "public_deploy" && candidate.projectId === deliverable.projectId,
-        );
+        // A decision that names a deliverable belongs only to that deliverable.
+        // The project fallback is only for older public-site decisions that predate
+        // deliverable ids; otherwise every public-deploy decision with no project
+        // would show on the public site and on its own deliverable.
+        if (typeof action.deliverableId === "string" && action.deliverableId) {
+          return action.deliverableId === deliverable.id;
+        }
+        if (typeof action.deliverableName === "string" && action.deliverableName) {
+          return action.deliverableName === deliverable.name;
+        }
+        return Boolean(isPublicSite && candidate.kind === "public_deploy" && candidate.projectId === deliverable.projectId);
       }) ?? null;
 
     return {

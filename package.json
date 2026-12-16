@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:layout": "tsx --test tests/dashboard-layout.test.ts",
+    "test:browser": "tsx --test tests/platform-browser.e2e.ts",
     "check:remote": "bash scripts/check-remote.sh",
     "verify": "npm run typecheck && npm test"
   },
