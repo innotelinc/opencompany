@@ -1,20 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getConfig } from "@/lib/config";
-import {
-  getCompanyBySlug,
-  getDeliverableByName,
-  latestDeliverableVersion,
-  listDeliverableVersions,
-} from "@/lib/domain/repo";
+import { getCompanyBySlug, getDeliverableByName } from "@/lib/domain/repo";
+import { PUBLIC_SITE_NAME, selectPublicSiteVersion } from "@/lib/domain/public-site-version";
 import { resolveArtifactFile } from "@/lib/engine/artifacts";
 import { contentSecurityPolicy } from "@/lib/public-site/csp";
 import { rewritePublicUrls } from "@/lib/public-site/rewrite-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const PUBLIC_SITE_NAME = "OPENco. public site";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -70,12 +64,9 @@ export async function GET(
   const relative = (segments ?? []).join("/") || "index.html";
 
   const deliverable = getDeliverableByName(company.id, PUBLIC_SITE_NAME);
-  let version = deliverable ? latestDeliverableVersion(company.id, deliverable.id) : null;
-  // A failed improvement pass must not take the public site down; keep serving
-  // the newest artifact that actually passed its checks.
-  if (deliverable && (!version || !version.checksPassed)) {
-    version = listDeliverableVersions(company.id, deliverable.id).find((candidate) => candidate.checksPassed) ?? null;
-  }
+  // The owner may pin an older checked version; otherwise the newest passing
+  // version is served, so a failed improvement never takes the site down.
+  const version = deliverable ? selectPublicSiteVersion(company.id, deliverable).version : null;
   if (!version || !version.checksPassed) {
     return new Response(FALLBACK, {
       headers: {

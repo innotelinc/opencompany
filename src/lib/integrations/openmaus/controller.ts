@@ -1,5 +1,6 @@
 import { getConfig } from "@/lib/config";
 import { getDb, nowIso } from "@/lib/db";
+import { MAX_EMPLOYEE_SPEND_LIMIT_CENTS } from "@/lib/domain/limits";
 import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
 import { getComputerAutonomy, setComputerAutonomy } from "@/lib/computers/autonomy";
 import { EmployeeWorkspace } from "@/lib/computers/workspace";
@@ -97,7 +98,7 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
       model: null,
       allowedTools: tools,
       authority: "root",
-      spendLimitCents: 10_000,
+      spendLimitCents: MAX_EMPLOYEE_SPEND_LIMIT_CENTS,
       concurrencyLimit: 4,
     });
     configureEmployeeBrowser(companyId, employee);
@@ -112,7 +113,7 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
     existing.paused ||
     Boolean(existing.terminatedAt) ||
     missingTools.length > 0 ||
-    existing.spendLimitCents < 10_000 ||
+    existing.spendLimitCents < MAX_EMPLOYEE_SPEND_LIMIT_CENTS ||
     existing.concurrencyLimit < 4 ||
     existing.roleInstructions !== rootRoleInstructions();
 
@@ -130,7 +131,7 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
         "openmaus",
         "root",
         JSON.stringify(tools),
-        10_000,
+        MAX_EMPLOYEE_SPEND_LIMIT_CENTS,
         4,
         nowIso(),
         companyId,

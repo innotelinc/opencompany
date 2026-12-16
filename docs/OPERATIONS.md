@@ -214,8 +214,9 @@ state-changing request from another origin is refused with 403 — including sig
 Failed sign-ins are counted per address and email; after five in fifteen minutes the
 account's address is answered 429 until the window passes.
 
-`/api/health`, `/api/public-site/health`, `/site` and `/signin` stay reachable
-without a session, because monitors and the public site need them.
+`/api/health`, `/api/public-site/health`, `/site`, `/share/<token>`, `/signin` and the
+phone-alert files (`/manifest.webmanifest`, `/sw.js`, `/icon.svg`) stay reachable
+without a session, because monitors, clients and the public site need them.
 
 ## Recovery and incidents
 
@@ -333,8 +334,7 @@ database, and filters every query by that company id — never by a header or bo
 Without a live session the call throws and the route answers 401; pages redirect to
 `/signin`. State-changing requests from another origin are refused with 403 by the
 middleware, so the cookie alone is not enough to drive the API from a third-party
-page. The only routes reachable signed out are `/api/health` and
-`/api/public-site/health` (plus `/site` and the sign-in endpoints).
+page. The only routes reachable signed out are `/api/health` and `/api/public-site/health` (plus `/site`, `/share/<token>` and the sign-in endpoints).
 
 ### Reading
 
@@ -356,8 +356,12 @@ page. The only routes reachable signed out are `/api/health` and
 | --- | --- |
 | `POST /api/brief` | `title`, `brief`, `requirements`, optional `budgetCents` — the owner brief that becomes a goal, a CEO plan and tasks. All three strings are required. |
 | `POST /api/company` | `action`: `halt` or `resume` (emergency stop), `update` (`name`, `mission`, `operatingPrinciples`), `department.create` (`name`, `charter`), `department.rename` (`departmentId`, `name`), `position.save` (`key`, `alias`, …), `position.reset` (`key`), `employee.title` (`employeeId`, `title`). |
-| `POST /api/employees` | `name`, `title`; optional `roleInstructions`, `departmentId`, `managerId`, `backend` (`deterministic` or `llm`), `allowedTools`, `authority`, `spendLimitCents` (clamped to 0–10000). |
-| `POST /api/employees/<id>` | `action`: `pause`, `resume`, or `fire` with an optional `reason`. Firing terminates the person and removes them from the company; their open tasks are handed to their manager, otherwise the CEO, rather than cancelled. |
+| `POST /api/employees` | `name`, `title`; optional `roleInstructions`, `departmentId`, `managerId`, `backend` (`deterministic`, `llm` or `openmaus`), `allowedTools`, `authority`, `spendLimitCents` (default 100000 cents = $1,000; editable, clamped to 0–100000000). |
+| `POST /api/employees/<id>` | `action`: `pause`, `resume`, `fire` with an optional `reason`, or `spend_limit` with `spendLimitCents` to edit the employee's spending limit. Firing terminates the person and removes them from the company; their open tasks are handed to their manager, otherwise the CEO, rather than cancelled. |
+| `POST /api/share` | `deliverableId`, optional `label` and `expiresInDays` (1–365). Creates a read-only client link to the newest passing version. `DELETE /api/share` with `id` revokes it; `GET` lists links. Only a hash of the token is stored, and the link is shown once. |
+| `POST /api/public-site/active` | `versionId` pins a public-site version that passed its checks (safe rollback); `{"action":"latest"}` clears the pin and serves the newest passing version again. |
+| `GET /api/digest` | Preview the daily owner digest built from recorded tasks, decisions, spend and team state. |
+| `POST /api/digest` | `{"action":"send"}` emails the digest to the owner through the configured SMTP relay. |
 | `POST /api/tasks` | `title`, `employeeId`; optional `description`, `acceptanceCriteria`, `projectId` — work assigned by hand. |
 | `POST /api/tasks/<id>` | `action`: `cancel`, `retry`, or `reassign` with `employeeId`. |
 | `POST /api/goals` | `title`, optional `description`, `budgetCents`. `PATCH /api/goals/<id>` accepts `title`, `description`, `budgetCents`, `status`; `DELETE /api/goals/<id>` removes it. |
@@ -407,7 +411,14 @@ timestamp.
 The public face of the company is served, read-only and without an owner session, at
 `/site` (and `/site/<asset>`). It renders the latest **check-passing** version of the
 `OPENco. public site` deliverable. Before such a version exists it returns a
-"being built" page, and an unapproved or failed version is never exposed.
+"being built" page, and an unapproved or failed version is never exposed. The owner
+can pin an older checked version from **Deliverables** (stored as the
+`public_site.active_version_id` policy); clearing the pin serves the newest passing
+version again.
+
+Read-only client links open the same checked files under `/share/<token>/`. They can
+be given a label and an expiry of 1–365 days, are listed and revoked from the same
+panel, and stop working immediately on expiry or revocation.
 
 `scripts/public-site.ts` seeds the `Public Site Developer` employee, the public-site
 brief, the recurring `Public site: improvement pass` routine and the employee's

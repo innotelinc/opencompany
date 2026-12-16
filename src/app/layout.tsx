@@ -12,8 +12,11 @@ import { SignOutButton } from "@/components/SignInForm";
 import { NavLink } from "@/components/NavLink";
 
 export const metadata: Metadata = {
-  title: "OPENco. — AI company operating system by Innotel Labs",
-  description: "AI employees run authorized work; the human owner holds authority, budget and approvals.",
+  title: "OPENco. — run your company with AI employees",
+  description:
+    "An AI company platform by Innotel Labs: OpenMaus controls the work, CopilotKit gives the owner a chat surface, and every action is checked, approved and audited.",
+  applicationName: "OPENco.",
+  manifest: "/manifest.webmanifest",
 };
 
 export const dynamic = "force-dynamic";
@@ -31,24 +34,28 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="shell">
           <aside className="sidebar">
             <Link href="/" className="brand" style={{ textDecoration: "none", color: "inherit" }}>
-              <span className="brand-mark">C</span>
+              <span className="brand-mark">O</span>
               <span>
                 <span className="brand-name">OPENco.</span>
                 <br />
-                <span className="brand-sub">by Innotel Labs</span>
+                <span className="brand-sub">AI company platform</span>
               </span>
             </Link>
 
+            {session ? <p className="sidebar-mission">{session.company.mission}</p> : null}
+
             <nav className="nav">
               <NavLink href="/">Boardroom</NavLink>
-              <NavLink href="/organization">Organization</NavLink>
-              <NavLink href="/company">Company setup</NavLink>
-              <NavLink href="/projects">Projects</NavLink>
-              <NavLink href="/computers">Computers</NavLink>
-              <NavLink href="/knowledge">Knowledge</NavLink>
               <NavLink href="/decisions">
                 Decisions {pending.length > 0 ? <span className="nav-count">{pending.length}</span> : null}
               </NavLink>
+              <NavLink href="/deliverables">Deliverables</NavLink>
+              <NavLink href="/organization">Organization</NavLink>
+              <NavLink href="/projects">Projects</NavLink>
+              <NavLink href="/computers">Computers</NavLink>
+              <NavLink href="/knowledge">Knowledge</NavLink>
+              <NavLink href="/insights">Insights</NavLink>
+              <NavLink href="/company">Company setup</NavLink>
               <NavLink href="/admin">Administration</NavLink>
               <a href="/site" target="_blank" rel="noreferrer" style={{ opacity: 0.85 }}>
                 Public site ↗
@@ -60,6 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 {session ? session.company.name : "No company"} ·{" "}
                 <span className={mode === "LIVE" ? "badge ok" : "badge sim"}>{mode}</span>
               </span>
+              <span className="tiny faint">by Innotel Labs</span>
               <span className="tiny">
                 {worker?.alive ? `Worker alive (${worker.ageSeconds}s)` : "Worker offline — work will not advance"}
               </span>

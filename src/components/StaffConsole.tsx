@@ -47,7 +47,7 @@ export function HireForm({
     managerId: "",
     backend: "deterministic",
     authority: "internal",
-    spendLimitCents: 50,
+    spendLimitCents: 100000,
     tools: "files.read, files.write, knowledge.read",
   });
 
@@ -169,7 +169,7 @@ export function HireForm({
           </select>
         </div>
         <div className="field">
-          <label htmlFor="hire-spend">Per-action spend limit (cents)</label>
+          <label htmlFor="hire-spend">Spending limit (cents; 100000 = $1,000)</label>
           <input
             id="hire-spend"
             type="number"
@@ -372,6 +372,96 @@ export function TaskForm({
       </button>
       {error ? <p className="tiny" style={{ color: "var(--danger)" }}>{error}</p> : null}
     </div>
+  );
+}
+
+/** Edit one employee's spending limit. New employees start at 100,000 cents ($1,000). */
+export function SpendLimitEditor({
+  employeeId,
+  spendLimitCents,
+}: {
+  employeeId: string;
+  spendLimitCents: number;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(String(spendLimitCents));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    const cents = Number(value);
+    if (!Number.isFinite(cents) || cents < 0) {
+      setError("Enter a whole number of cents.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await post(`/api/employees/${employeeId}`, {
+      action: "spend_limit",
+      spendLimitCents: Math.round(cents),
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error ?? "Could not save the spending limit.");
+      return;
+    }
+    setEditing(false);
+    router.refresh();
+  }
+
+  if (!editing) {
+    return (
+      <span className="spend-limit">
+        <span className="small">${(spendLimitCents / 100).toFixed(2)}</span>
+        <span className="tiny faint">({spendLimitCents}¢)</span>
+        <button
+          className="btn ghost small"
+          type="button"
+          onClick={() => {
+            setValue(String(spendLimitCents));
+            setEditing(true);
+          }}
+        >
+          Edit
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <span className="spend-limit-edit">
+      <span className="row" style={{ gap: 6 }}>
+        <input
+          type="number"
+          min={0}
+          step={100}
+          value={value}
+          aria-label="Spending limit in cents"
+          onChange={(event) => setValue(event.target.value)}
+          style={{ width: 120 }}
+        />
+        <button className="btn primary small" type="button" disabled={busy} onClick={save}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+        <button
+          className="btn ghost small"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setEditing(false);
+            setError(null);
+          }}
+        >
+          Cancel
+        </button>
+      </span>
+      {error ? (
+        <span className="tiny" style={{ color: "var(--danger)" }}>
+          {error}
+        </span>
+      ) : null}
+    </span>
   );
 }
 

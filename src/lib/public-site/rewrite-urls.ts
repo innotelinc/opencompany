@@ -11,7 +11,7 @@ const ATTRIBUTE_URL = /\b(href|src|action|poster)\s*=\s*(["'])([^"']*)\2/gi;
 // schemes (mailto:, https:, data:, ...) already resolve without help.
 const ALREADY_ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#|\?)/i;
 
-export function rewritePublicUrls(html: string, relative: string): string {
+export function rewritePublicUrls(html: string, relative: string, mount = "/site"): string {
   const dir = relative.includes("/") ? relative.slice(0, relative.lastIndexOf("/") + 1) : "";
   return html.replace(
     ATTRIBUTE_URL,
@@ -34,7 +34,8 @@ export function rewritePublicUrls(html: string, relative: string): string {
       }
       if (target.endsWith("/") || target === "." || target === "..") segments.push("index.html");
 
-      const resolved = `/${["site", ...segments].join("/")}`;
+      const base = mount.replace(/^\/+|\/+$/g, "");
+      const resolved = `/${[base, ...segments].join("/")}`;
       return `${attribute}=${quote}${resolved}${query}${hash}${quote}`;
     },
   );

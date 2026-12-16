@@ -192,6 +192,34 @@ export default async function AdministrationPage() {
         </Panel>
       </div>
 
+      <Panel title="AI platform stack" hint="How the company is run">
+        <dl className="kv">
+          <dt>OpenMaus controller</dt>
+          <dd>
+            {config.integrations.openmaus.baseUrl ? "configured" : "not configured"} · {config.integrations.openmaus.controllerName}
+            {config.integrations.openmaus.rootEnabled ? " · root controller enabled" : " · root controller off"}
+          </dd>
+          <dt>Owner chat</dt>
+          <dd>
+            {config.openai.apiKey || config.integrations.openmaus.baseUrl
+              ? "CopilotKit assistant enabled"
+              : "CopilotKit assistant not configured"}
+          </dd>
+          <dt>Employee models</dt>
+          <dd>{config.openai.apiKey ? `gateway ${config.openai.baseUrl}` : "no model key on server"}</dd>
+          <dt>Employee browsers</dt>
+          <dd>{config.limits.browserEnabled ? "Playwright enabled" : "disabled"}</dd>
+          <dt>Voice</dt>
+          <dd>{config.integrations.voice.baseUrl ? "local speech server configured" : "not configured"}</dd>
+          <dt>Desktops</dt>
+          <dd>{config.integrations.desktop.provider === "docker" ? "Docker computers configured" : "not configured"}</dd>
+        </dl>
+        <p className="tiny faint" style={{ marginTop: 10 }}>
+          The platform goal is simple: AI employees and bots do the work under OpenMaus, the owner holds authority and
+          approvals, and every result is checked and audited before it ships.
+        </p>
+      </Panel>
+
       <Panel title={`Quarterly review · ${review.year}`} hint="Each quarter against a quarter of the yearly budget">
         <QuarterReview review={review} />
       </Panel>

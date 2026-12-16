@@ -5,7 +5,7 @@ import { listDepartments, listEmployees, listFormerEmployees, listGoals, listPro
 import { getComputerAutonomy } from "@/lib/computers/autonomy";
 import { Badge, Empty, Panel, relativeTime } from "@/components/ui";
 import { ActionButton } from "@/components/OwnerConsole";
-import { AutonomyControl, FireButton, HireForm, TaskForm } from "@/components/StaffConsole";
+import { AutonomyControl, FireButton, HireForm, SpendLimitEditor, TaskForm } from "@/components/StaffConsole";
 import GoalsPanel from "@/components/GoalsConsole";
 import BlockedPanel from "@/components/BlockedConsole";
 
@@ -183,6 +183,10 @@ export default async function OrganizationPage() {
                     <dd>{employee.managerId ? employeeName.get(employee.managerId) ?? "unknown" : "the owner"}</dd>
                     <dt>Authority</dt>
                     <dd>{AUTHORITY_COPY[employee.authority] ?? employee.authority}</dd>
+                    <dt>Spending limit</dt>
+                    <dd>
+                      <SpendLimitEditor employeeId={employee.id} spendLimitCents={employee.spendLimitCents} />
+                    </dd>
                     <dt>Workload</dt>
                     <dd>
                       {load.open} open · {load.active} running · {load.done} done

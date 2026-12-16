@@ -399,6 +399,12 @@ export function setEmployeePaused(companyId: string, employeeId: string, paused:
     .run(paused ? 1 : 0, paused ? "paused" : "idle", nowIso(), companyId, employeeId);
 }
 
+export function updateEmployeeSpendLimit(companyId: string, employeeId: string, spendLimitCents: number): void {
+  getDb()
+    .prepare("UPDATE employees SET spend_limit_cents = ?, updated_at = ? WHERE company_id = ? AND id = ?")
+    .run(spendLimitCents, nowIso(), companyId, employeeId);
+}
+
 export function createEmployee(input: {
   companyId: string;
   departmentId: string | null;

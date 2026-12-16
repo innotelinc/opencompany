@@ -1,0 +1,19 @@
+{
+  "name": "OPENco. — AI company platform",
+  "short_name": "OPENco.",
+  "description": "Run a company with AI employees, managed through OpenMaus and approved by the owner.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080b10",
+  "theme_color": "#0b1017",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

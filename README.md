@@ -114,6 +114,24 @@ attached requirements.”* With **OPENco.** itself as the customer, via openco.i
 Full detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Licensing and upstream attribution: [docs/LICENSING.md](docs/LICENSING.md).
 
+## Platform direction
+
+OPENco. is built to run a company with AI employees. OpenMaus manages the bots and
+the root controller, CopilotKit gives the owner a chat surface and one-tap actions,
+and the server enforces authority, approvals, budgets and audits. The owner holds
+final authority and can pause the company at any time.
+
+Current platform features:
+
+- **Mission control board** with quick chat actions (status, approve next, pause/resume, new brief).
+- **One-tap deliverable review**: previews, automated checks, approve/reject/revise, and safe rollback to an older checked public-site version.
+- **Client share links**: read-only, expiring links to checked deliverables, with revocation.
+- **Daily digest**: preview or email a short report built from recorded facts.
+- **Insights**: spend trend, goal progress, workload, and employee scorecards from real run and ledger data.
+- **Brief templates** for common work; every field stays editable.
+- **Phone-friendly installable app** with browser alerts when a decision needs the owner.
+- **Editable spending limits**: new employees start at 100,000 cents ($1,000), editable from the roster or API; the yearly company budget stays editable in Administration.
+
 ## Commands
 
 | Command | Purpose |

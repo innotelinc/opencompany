@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { getConfig } from "@/lib/config";
 import { getDb } from "@/lib/db";
+import { clampSpendLimitCents } from "@/lib/domain/limits";
 import { UnauthorizedError, type Session } from "@/lib/session";
 import { getSession } from "@/lib/session";
 import { getCompanyBySlug, getOwner } from "@/lib/domain/repo";
@@ -228,7 +229,7 @@ export async function runControlAction(
           ? stringList(input, "allowedTools")
           : ["files.read", "files.write", "terminal.exec", "knowledge.read"],
         authority: text(input, "authority") ?? "internal",
-        spendLimitCents: Math.max(0, Math.min(10_000, num(input, "spendLimitCents") ?? 50)),
+        spendLimitCents: clampSpendLimitCents(num(input, "spendLimitCents")),
       });
       return { employeeId: result.id };
     }
@@ -295,7 +296,7 @@ export async function runControlAction(
           patch.backend,
           patch.authority,
           JSON.stringify(patch.allowedTools),
-          Math.max(0, Math.round(patch.spendLimitCents)),
+          clampSpendLimitCents(patch.spendLimitCents),
           Math.max(1, Math.round(patch.concurrencyLimit)),
           patch.managerId,
           patch.departmentId,

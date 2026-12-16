@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import NotificationCenter from "@/components/NotificationCenter";
 
 interface LiveSnapshot {
   at: string;
@@ -122,6 +123,8 @@ export default function LiveStrip() {
           <span className="faint">no activity yet</span>
         )}
       </span>
+
+      <NotificationCenter />
 
       <span className="live-state">
         {snapshot?.halted ? (

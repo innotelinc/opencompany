@@ -2,6 +2,7 @@ import { getSession } from "@/lib/session";
 import { createCompanyEmployee } from "@/lib/domain/commands";
 import { listDepartments, listEmployees } from "@/lib/domain/repo";
 import { fail, ok, readJson, unexpected } from "@/lib/api";
+import { clampSpendLimitCents } from "@/lib/domain/limits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
       backend: body.backend ?? "deterministic",
       allowedTools: body.allowedTools ?? ["files.read", "files.write", "knowledge.read"],
       authority: body.authority ?? "internal",
-      spendLimitCents: Math.max(0, Math.min(10_000, body.spendLimitCents ?? 50)),
+      spendLimitCents: clampSpendLimitCents(body.spendLimitCents),
     });
     return ok(result);
   } catch (error) {

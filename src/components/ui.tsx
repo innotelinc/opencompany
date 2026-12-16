@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 
 export function Panel({
+  id,
   title,
   hint,
   action,
   children,
   className = "",
 }: {
+  id?: string;
   title?: string;
   hint?: string;
   action?: ReactNode;
@@ -14,7 +16,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={`panel ${className}`}>
+    <section id={id} className={`panel ${className}`}>
       {title ? (
         <div className="panel-head">
           <h2>{title}</h2>

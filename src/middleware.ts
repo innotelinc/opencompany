@@ -27,6 +27,12 @@ const PUBLIC_PATHS = [
   // verify the token themselves; middleware only has to let the request reach them.
   "/api/mcp",
   "/api/openmaus",
+  // Read-only client links carry their own token and need no console session.
+  "/share",
+  // Phone alert files: the manifest, service worker and icon are static and public.
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/icon.svg",
 ];
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 

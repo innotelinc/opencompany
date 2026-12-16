@@ -8,6 +8,8 @@ import { Badge, Empty, Metric, Panel, Progress, TaskStatus, relativeTime } from 
 import { ActionButton, BriefForm, DecisionActions } from "@/components/OwnerConsole";
 import ChatPanel from "@/components/ChatPanel";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import DeliverablesPanel from "@/components/DeliverablesPanel";
+import { reviewDeliverables } from "@/lib/domain/review";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ export default async function BoardroomPage() {
   const live = liveModelConfigured();
   const activeTasks = dash.tasks.filter((task) => ["running", "pending", "awaiting_review", "awaiting_approval"].includes(task.status));
   const completed = dash.byStatus.completed ?? 0;
+  const deliverables = reviewDeliverables(company.id);
 
   const chatConfig = getConfig();
   const chatEnabled = Boolean(chatConfig.openai.apiKey || chatConfig.integrations.openmaus.baseUrl);
@@ -47,7 +50,7 @@ export default async function BoardroomPage() {
       <div className="dashboard-screen">
       <header className="page-head">
         <div>
-          <p className="eyebrow">Boardroom · {owner.name}, chair</p>
+          <p className="eyebrow">Mission control · {owner.name}, chair</p>
           <h1>{company.name}</h1>
           <p>{company.mission}</p>
         </div>
@@ -58,6 +61,9 @@ export default async function BoardroomPage() {
           <Badge tone={dash.worker.alive ? "ok" : "bad"}>
             {dash.worker.alive ? "Worker running" : "Worker offline"}
           </Badge>
+          <Link href="/insights" className="btn small ghost">
+            Insights →
+          </Link>
         </div>
       </header>
 
@@ -129,11 +135,13 @@ export default async function BoardroomPage() {
         </Panel>
       </div>
 
-      <Panel className="chat-panel" title="Chat with the company" hint="CopilotKit">
+      <Panel className="chat-panel" title="Command deck" hint="OpenMaus controller · CopilotKit chat">
         <ChatPanel
           snapshot={snapshot}
           enabled={chatEnabled}
-          reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and buttons work without it."
+          halted={Boolean(company.haltedAt)}
+          pendingCount={pending.length}
+          reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and quick actions work without it."
         />
       </Panel>
       </div>
@@ -141,10 +149,25 @@ export default async function BoardroomPage() {
       <div className="grid two dashboard-lower">
         <div className="stack">
           <Panel
+            id="owner-console"
             title="Owner console"
             hint="Instruction → CEO plan → approval"
           >
             <BriefForm defaultBudget={Math.min(500, Math.max(100, dash.budget.monthlyGuideCents || 250))} />
+          </Panel>
+
+          <Panel
+            title="Deliverables"
+            hint={`${deliverables.length} · review, share, rollback`}
+            action={
+              deliverables.length > 0 ? (
+                <Link href="/deliverables" className="small">
+                  All deliverables →
+                </Link>
+              ) : undefined
+            }
+          >
+            <DeliverablesPanel items={deliverables.slice(0, 3)} />
           </Panel>
 
           <Panel title="Decisions awaiting the owner" hint={`${pending.length} pending`}>

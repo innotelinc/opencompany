@@ -4,6 +4,7 @@ import { CopilotKit, useCopilotAction, useCopilotReadable } from "@copilotkit/re
 import { CopilotChat } from "@copilotkit/react-ui";
 import "@copilotkit/react-ui/styles.css";
 import { useRouter } from "next/navigation";
+import QuickActions from "@/components/QuickActions";
 
 /**
  * Owner chat surface. CopilotKit supplies the conversation and streaming; every
@@ -159,37 +160,47 @@ export default function ChatPanel({
   snapshot,
   enabled,
   reason,
+  halted = false,
+  pendingCount = 0,
 }: {
   snapshot: Record<string, unknown>;
   enabled: boolean;
   reason?: string;
+  halted?: boolean;
+  pendingCount?: number;
 }) {
   if (!enabled) {
     return (
-      <div className="chat-wrap">
-        <div className="chat-fallback">
-          <p style={{ marginTop: 0 }}>Owner chat is not configured.</p>
-          <p className="small">{reason ?? "Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant."}</p>
-          <p className="small">
-            Everything in the product still works without it: briefs, decisions, approvals, reviews and reports use
-            the forms and buttons, and the deterministic backend performs real file work and real checks.
-          </p>
+      <>
+        <QuickActions halted={halted} pendingCount={pendingCount} />
+        <div className="chat-wrap">
+          <div className="chat-fallback">
+            <p style={{ marginTop: 0 }}>Owner chat is not configured.</p>
+            <p className="small">{reason ?? "Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant."}</p>
+            <p className="small">
+              Everything in the product still works without it: briefs, decisions, approvals, reviews and reports use
+              the forms and buttons, and quick actions above use the same server rules.
+            </p>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
   return (
-    <div className="chat-wrap">
-      <CopilotKit runtimeUrl="/api/copilotkit" showDevConsole={false}>
-        <OwnerActions snapshot={snapshot} />
-        <CopilotChat
-          labels={{
-            title: "Owner console",
-            initial:
-              "I'm Dean, your OpenMaus root controller and company interface. Ask what the team is doing, submit a brief, approve a pending action, or stop the company.",
-          }}
-        />
-      </CopilotKit>
-    </div>
+    <>
+      <QuickActions halted={halted} pendingCount={pendingCount} />
+      <div className="chat-wrap">
+        <CopilotKit runtimeUrl="/api/copilotkit" showDevConsole={false}>
+          <OwnerActions snapshot={snapshot} />
+          <CopilotChat
+            labels={{
+              title: "Owner console",
+              initial:
+                "I'm Dean, your OpenMaus root controller and company interface. Ask what the team is doing, submit a brief, approve a pending action, or stop the company.",
+            }}
+          />
+        </CopilotKit>
+      </div>
+    </>
   );
 }

@@ -135,7 +135,10 @@ test.after(async () => {
 
 test("the dashboard chat fits desktop and phone screens without page scrolling", async (t) => {
   try {
-    browser = await chromium.launch({ headless: true });
+    // PLAYWRIGHT_CHROMIUM_EXECUTABLE lets a workstation use an already installed
+    // Chromium when its revision differs from the one this Playwright expects.
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.trim();
+    browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   } catch (error) {
     if (process.env.CI) throw error;
     t.skip(`Chromium is unavailable: ${error instanceof Error ? error.message : String(error)}`);

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { StandingApproval } from "@/lib/domain/autonomy";
+import { BRIEF_TEMPLATES, getBriefTemplate } from "@/lib/domain/templates";
 
 async function post(url: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
   const response = await fetch(url, {
@@ -59,28 +60,27 @@ export function ActionButton({
 
 export function BriefForm({ defaultBudget = 500 }: { defaultBudget?: number }) {
   const router = useRouter();
+  const firstTemplate = BRIEF_TEMPLATES[0];
+  const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("Prepare a small website for a new client");
-  const [brief, setBrief] = useState(
-    "Prepare a small website for this customer using the attached requirements. Keep it to three pages, run the checks, and bring me the deployment decision before anything is published.",
-  );
-  const [requirements, setRequirements] = useState(
-    [
-      "Customer: New client",
-      "Industry: professional services",
-      "Sections: Home, About, Services, Contact",
-      "Tone: calm, precise, human",
-      "Contact email: hello@example.test",
-      "Primary color: #1f3d34",
-      "Accent color: #d8a24a",
-      "Notes: Small business owners who want clear numbers and no surprises.",
-      "Constraints: static files only; no analytics, trackers or external assets; the contact form must not claim a backend.",
-    ].join("\n"),
-  );
-  const [budget, setBudget] = useState(defaultBudget);
+  const [templateId, setTemplateId] = useState(firstTemplate.id);
+  const [title, setTitle] = useState(firstTemplate.title);
+  const [brief, setBrief] = useState(firstTemplate.brief);
+  const [requirements, setRequirements] = useState(firstTemplate.requirements);
+  const [budget, setBudget] = useState(defaultBudget || firstTemplate.budgetCents);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, startTransition] = useTransition();
+  const activeTemplate = getBriefTemplate(templateId) ?? firstTemplate;
+
+  useEffect(() => {
+    const openBrief = () => {
+      setOpen(true);
+      window.setTimeout(() => containerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+    };
+    window.addEventListener("opencompany:open-brief", openBrief);
+    return () => window.removeEventListener("opencompany:open-brief", openBrief);
+  }, []);
 
   async function submit() {
     setBusy(true);
@@ -96,7 +96,7 @@ export function BriefForm({ defaultBudget = 500 }: { defaultBudget?: number }) {
   }
 
   return (
-    <div className="stack">
+    <div className="stack" ref={containerRef}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <p className="small muted" style={{ margin: 0 }}>
           Give the company a goal. Requirements are saved as company knowledge before any work starts.
@@ -107,6 +107,33 @@ export function BriefForm({ defaultBudget = 500 }: { defaultBudget?: number }) {
       </div>
       {open ? (
         <div>
+          <div className="field">
+            <label htmlFor="brief-template">Start from a template</label>
+            <select
+              id="brief-template"
+              value={templateId}
+              onChange={(event) => {
+                const next = getBriefTemplate(event.target.value);
+                setTemplateId(event.target.value);
+                if (next) {
+                  setTitle(next.title);
+                  setBrief(next.brief);
+                  setRequirements(next.requirements);
+                  setBudget(next.budgetCents);
+                  setMessage(null);
+                }
+              }}
+            >
+              {BRIEF_TEMPLATES.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
+              ))}
+            </select>
+            <p className="tiny faint" style={{ marginTop: 6 }}>
+              {activeTemplate.description} All fields stay editable.
+            </p>
+          </div>
           <div className="field">
             <label htmlFor="brief-title">Goal title</label>
             <input id="brief-title" value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -131,7 +158,7 @@ export function BriefForm({ defaultBudget = 500 }: { defaultBudget?: number }) {
               id="brief-budget"
               type="number"
               min={0}
-              max={100000}
+              max={100000000}
               value={budget}
               onChange={(event) => setBudget(Number(event.target.value))}
             />
@@ -349,7 +376,7 @@ export function EmployeeForm({
     managerId: "",
     backend: "deterministic",
     authority: "internal",
-    spendLimitCents: 50,
+    spendLimitCents: 100000,
     tools: "files.read, files.write, knowledge.read",
   });
 
@@ -455,7 +482,7 @@ export function EmployeeForm({
           </select>
         </div>
         <div className="field">
-          <label htmlFor="emp-spend">Per-action spend limit (cents)</label>
+          <label htmlFor="emp-spend">Spending limit (cents; 100000 = $1,000)</label>
           <input
             id="emp-spend"
             type="number"
