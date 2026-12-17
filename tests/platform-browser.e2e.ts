@@ -434,47 +434,73 @@ test("OpenMaus first setup saves answers and the command deck survives a reload"
     assert.equal(await reopened.getByLabel("Company name").inputValue(), "Hunter Labs");
     assert.match(await reopened.innerText(), /maus/i);
 
-    // The command deck stays usable and does not overlap the panels below it on a phone.
-    const phone = await openContext({ width: 375, height: 667 });
-    try {
-      await openPage(phone.page, "/");
-      await phone.page.locator(".chat-panel").waitFor({ state: "visible", timeout: 60_000 });
-      await phone.page.locator(".deck-entry").first().waitFor({ state: "visible", timeout: 60_000 });
-      await phone.page.evaluate(`(() => {
-        const dash = document.querySelector(".dashboard");
-        const panel = document.querySelector(".chat-panel");
-        if (dash && panel) dash.scrollTop += panel.getBoundingClientRect().top - dash.getBoundingClientRect().top - 4;
-      })()`);
-      const layout = (await phone.page.evaluate(`(() => {
-        const r = (selector) => {
-          const el = document.querySelector(selector);
-          if (!el) return null;
-          const b = el.getBoundingClientRect();
-          return { top: b.top, bottom: b.bottom, height: b.height };
+    // The command deck stays usable, with a visible text box, on a phone and on a short desktop window.
+    const deckViews = [
+      { name: "phone", width: 375, height: 667 },
+      { name: "short desktop", width: 1100, height: 620 },
+    ];
+    for (const view of deckViews) {
+      const deckContext = await openContext({ width: view.width, height: view.height });
+      try {
+        await openPage(deckContext.page, "/");
+        await deckContext.page.locator(".chat-panel").waitFor({ state: "visible", timeout: 60_000 });
+        await deckContext.page.locator(".deck-entry").first().waitFor({ state: "visible", timeout: 60_000 });
+        await deckContext.page.evaluate(`(() => {
+          const dash = document.querySelector(".dashboard");
+          const panel = document.querySelector(".chat-panel");
+          if (dash && panel) dash.scrollTop += panel.getBoundingClientRect().top - dash.getBoundingClientRect().top - 4;
+        })()`);
+        const layout = (await deckContext.page.evaluate(`(() => {
+          const r = (selector) => {
+            const el = document.querySelector(selector);
+            if (!el) return null;
+            const b = el.getBoundingClientRect();
+            return { top: b.top, bottom: b.bottom, height: b.height };
+          };
+          return {
+            clientWidth: document.documentElement.clientWidth,
+            scrollWidth: document.documentElement.scrollWidth,
+            viewportHeight: window.innerHeight,
+            panel: r(".chat-panel"),
+            chatWrap: r(".chat-wrap"),
+            composer: r(".deck-composer"),
+            textBox: r('textarea[aria-label="Direction for the assistant"]'),
+            lower: r(".dashboard-lower"),
+          };
+        })()`)) as {
+          clientWidth: number;
+          scrollWidth: number;
+          viewportHeight: number;
+          panel: { top: number; bottom: number; height: number } | null;
+          chatWrap: { top: number; bottom: number; height: number } | null;
+          composer: { top: number; bottom: number; height: number } | null;
+          textBox: { top: number; bottom: number; height: number } | null;
+          lower: { top: number; bottom: number; height: number } | null;
         };
-        return {
-          clientWidth: document.documentElement.clientWidth,
-          scrollWidth: document.documentElement.scrollWidth,
-          panel: r(".chat-panel"),
-          chatWrap: r(".chat-wrap"),
-          composer: r(".deck-composer"),
-          lower: r(".dashboard-lower"),
-        };
-      })()`)) as {
-        clientWidth: number;
-        scrollWidth: number;
-        panel: { top: number; bottom: number; height: number } | null;
-        chatWrap: { top: number; bottom: number; height: number } | null;
-        composer: { top: number; bottom: number; height: number } | null;
-        lower: { top: number; bottom: number; height: number } | null;
-      };
-      assert.ok(layout.panel && layout.chatWrap && layout.composer && layout.lower, "phone deck layout is complete");
-      assert.ok(layout.scrollWidth <= layout.clientWidth + 1, "phone dashboard does not overflow sideways");
-      assert.ok(layout.panel!.bottom <= layout.lower!.top + 1, "phone deck does not overlap the lower panels");
-      assert.ok(layout.chatWrap!.height >= 300, `phone deck message area is usable (${layout.chatWrap!.height}px)`);
-      assert.ok(layout.composer!.bottom <= layout.panel!.bottom + 1, "phone deck composer fits inside the panel");
-    } finally {
-      await phone.context.close();
+        assert.ok(
+          layout.panel && layout.chatWrap && layout.composer && layout.textBox && layout.lower,
+          `${view.name}: deck layout is complete`,
+        );
+        assert.ok(layout.scrollWidth <= layout.clientWidth + 1, `${view.name}: dashboard does not overflow sideways`);
+        assert.ok(
+          layout.panel!.bottom <= layout.lower!.top + 1,
+          `${view.name}: deck does not overlap the lower panels`,
+        );
+        assert.ok(
+          layout.chatWrap!.height >= 300,
+          `${view.name}: deck message area is usable (${layout.chatWrap!.height}px)`,
+        );
+        assert.ok(
+          layout.composer!.bottom <= layout.panel!.bottom + 1,
+          `${view.name}: deck composer fits inside the panel`,
+        );
+        assert.ok(
+          layout.textBox!.top >= layout.panel!.top && layout.textBox!.bottom <= layout.viewportHeight + 1,
+          `${view.name}: direction text box is visible`,
+        );
+      } finally {
+        await deckContext.context.close();
+      }
     }
   } finally {
     await context.close();

@@ -649,15 +649,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .shell:has(.dashboard) .live-strip { margin-bottom: 12px; }
   .shell:has(.dashboard) .dashboard { gap: 14px; padding-bottom: 12px; }
   .shell:has(.dashboard) .dashboard-screen { gap: 14px; }
-  .shell:has(.dashboard) .dashboard-screen:has(.command-deck) {
-    height: auto;
-    min-height: 0;
-  }
-  .shell:has(.dashboard) .chat-panel:has(.command-deck) { flex: none; }
-  .shell:has(.dashboard) .chat-panel:has(.command-deck) > .chat-wrap {
-    flex: none;
-    height: clamp(360px, 58vh, 520px);
-  }
   .shell:has(.dashboard) .page-head { margin-bottom: 6px; }
   .shell:has(.dashboard) .grid.four { gap: 8px; }
   .shell:has(.dashboard) .grid.four .panel { padding: 8px 10px; }
@@ -733,6 +724,21 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 
 /* Persistent command deck + OpenMaus assistant */
+/* The deck keeps a usable height on short or zoomed screens: the dashboard
+   grows and scrolls instead of clipping the messages and the text box. */
+.shell:has(.dashboard) .dashboard-screen:has(.command-deck) {
+  height: auto;
+  min-height: 100%;
+}
+.shell:has(.dashboard) .chat-panel:has(.command-deck) {
+  flex: 1 0 420px;
+  min-height: 420px;
+}
+.shell:has(.dashboard) .chat-panel:has(.command-deck) > .chat-wrap {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
 .chat-wrap:has(.command-deck) {
   display: flex;
   flex-direction: column;
