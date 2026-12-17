@@ -12,6 +12,8 @@ export interface OpenMausChatResult {
   reply: string | null;
   /** True when the controller accepted the message but did not answer in time. */
   timedOut?: boolean;
+  /** Why a message could not be sent, when attempted is false or no reply arrived. */
+  reason?: "not_configured" | "unreachable" | "busy";
 }
 
 const defaultSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -69,13 +71,13 @@ export async function askOpenMausController(input: {
           timeoutMs: config.integrations.openmaus.timeoutMs,
         })
       : null);
-  if (!client || !input.text.trim()) return { attempted: false, reply: null };
+  if (!client || !input.text.trim()) return { attempted: false, reply: null, reason: "not_configured" };
 
   let bots: OpenMausBot[];
   try {
     bots = await client.bots();
   } catch {
-    return { attempted: false, reply: null };
+    return { attempted: false, reply: null, reason: "unreachable" };
   }
 
   const controller = openMausRootStatus(input.companyId);
@@ -85,7 +87,8 @@ export async function askOpenMausController(input: {
     bot = bots.find((candidate) => candidate.name === name);
     if (bot) break;
   }
-  if (!bot || bot.busy) return { attempted: false, reply: null };
+  if (!bot) return { attempted: false, reply: null, reason: "unreachable" };
+  if (bot.busy) return { attempted: false, reply: null, reason: "busy" };
 
   let threadId = storedThread(input.companyId, bot.id);
   let before: OpenMausMessage[] = [];
@@ -102,7 +105,7 @@ export async function askOpenMausController(input: {
       rememberThread(input.companyId, bot.id, threadId);
       before = [];
     } catch {
-      return { attempted: false, reply: null };
+      return { attempted: false, reply: null, reason: "unreachable" };
     }
   }
 
@@ -110,7 +113,7 @@ export async function askOpenMausController(input: {
   try {
     await client.sendMessage(bot.id, input.text.trim(), threadId);
   } catch {
-    return { attempted: false, reply: null };
+    return { attempted: false, reply: null, reason: "unreachable" };
   }
 
   const sleep = input.sleep ?? defaultSleep;
@@ -147,5 +150,81 @@ export async function askOpenMausController(input: {
     }
   }
 
+  return { attempted: true, reply: reply || null, timedOut: !reply };
+}
+
+/**
+ * Check the stored controller thread for a reply to a message that was already
+ * accepted by the bot. The deck uses this when the first wait timed out, so the
+ * owner can close the screen and the worker can still pick up the answer later.
+ */
+export async function pollOpenMausControllerReply(input: {
+  companyId: string;
+  sentAt: string;
+  client?: OpenMausClient;
+  timeoutMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<OpenMausChatResult> {
+  const config = getConfig();
+  const client =
+    input.client ??
+    (config.integrations.openmaus.baseUrl
+      ? new OpenMausClient({
+          baseUrl: config.integrations.openmaus.baseUrl,
+          token: config.integrations.openmaus.token,
+          timeoutMs: config.integrations.openmaus.timeoutMs,
+        })
+      : null);
+  if (!client) return { attempted: false, reply: null, reason: "not_configured" };
+
+  let bots: OpenMausBot[];
+  try {
+    bots = await client.bots();
+  } catch {
+    return { attempted: false, reply: null, reason: "unreachable" };
+  }
+  const controller = openMausRootStatus(input.companyId);
+  const names = [...new Set([controller.name, config.integrations.openmaus.controllerName].filter(Boolean))];
+  let bot: OpenMausBot | undefined;
+  for (const name of names) {
+    bot = bots.find((candidate) => candidate.name === name);
+    if (bot) break;
+  }
+  if (!bot) return { attempted: false, reply: null, reason: "unreachable" };
+  const threadId = storedThread(input.companyId, bot.id);
+  if (!threadId) return { attempted: true, reply: null, timedOut: true, reason: "unreachable" };
+
+  const sleep = input.sleep ?? defaultSleep;
+  const timeoutMs = input.timeoutMs ?? 0;
+  const pollMs = input.pollMs ?? 800;
+  const deadline = Date.now() + timeoutMs;
+  const sentAtMs = Date.parse(input.sentAt);
+  let reply = "";
+
+  for (;;) {
+    let after: OpenMausMessage[];
+    try {
+      after = await client.messages(threadId);
+    } catch {
+      return { attempted: true, reply: reply || null, timedOut: !reply, reason: "unreachable" };
+    }
+    const fresh = after.filter(
+      (message) =>
+        isControllerReply(message, bot!.id) &&
+        (!message.createdAt || !Number.isFinite(sentAtMs) || Date.parse(message.createdAt) >= sentAtMs),
+    );
+    if (fresh.length) reply = fresh.at(-1)!.text!.trim();
+
+    let current: OpenMausBot | undefined;
+    try {
+      current = (await client.bots()).find((candidate) => candidate.id === bot!.id);
+    } catch {
+      current = undefined;
+    }
+    if (reply && (!current || !current.busy)) return { attempted: true, reply };
+    if (Date.now() >= deadline) break;
+    await sleep(pollMs);
+  }
   return { attempted: true, reply: reply || null, timedOut: !reply };
 }

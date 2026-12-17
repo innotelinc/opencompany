@@ -4,6 +4,7 @@ import { MAX_EMPLOYEE_SPEND_LIMIT_CENTS } from "@/lib/domain/limits";
 import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
 import { getComputerAutonomy, setComputerAutonomy } from "@/lib/computers/autonomy";
 import { EmployeeWorkspace } from "@/lib/computers/workspace";
+import { assistantRoleInstructions, getCompanyProfile } from "@/lib/domain/setup";
 import {
   STANDING_APPROVAL_KINDS,
   getStandingApproval,
@@ -70,17 +71,10 @@ export interface OpenMausRootStatus {
   changed: boolean;
 }
 
-function rootRoleInstructions(): string {
-  return [
-    "You are the OpenMaus root controller for OPENco.",
-    "You hold owner-equivalent authority granted by the owner: make any change on this server and finish every task you are given.",
-    "Use the OPENco. MCP tools at /api/mcp to create goals, assign tasks, approve decisions, grant autonomy, change policy, and run host commands.",
-    "You have host control: commands run from the host root with the host environment. The owner's emergency stop and pause still apply.",
-    "Keep an audit trail: say why you changed something in the task or note, and never invent work you did not verify.",
-  ].join("\n");
-}
-
-function ensureRootEmployee(companyId: string, name: string): { employee: Employee; created: boolean; changed: boolean } {
+function ensureRootEmployee(companyId: string): { employee: Employee; created: boolean; changed: boolean } {
+  const profile = getCompanyProfile(companyId);
+  const name = profile.assistantName;
+  const instructions = assistantRoleInstructions(name);
   const employees = listEmployees(companyId);
   const existing = employees.find((employee) => employee.name === name) ?? employees.find((employee) => employee.title === OPENMAUS_ROOT_TITLE);
   const tools = OPENMAUS_ROOT_TOOLS;
@@ -93,7 +87,7 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
       managerId: null,
       name,
       title: OPENMAUS_ROOT_TITLE,
-      roleInstructions: rootRoleInstructions(),
+      roleInstructions: instructions,
       backend: "openmaus",
       model: null,
       allowedTools: tools,
@@ -107,6 +101,7 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
 
   const missingTools = tools.filter((tool) => !existing.allowedTools.includes(tool));
   const needsUpdate =
+    existing.name !== name ||
     existing.title !== OPENMAUS_ROOT_TITLE ||
     existing.authority !== "root" ||
     existing.backend !== "openmaus" ||
@@ -115,19 +110,20 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
     missingTools.length > 0 ||
     existing.spendLimitCents < MAX_EMPLOYEE_SPEND_LIMIT_CENTS ||
     existing.concurrencyLimit < 4 ||
-    existing.roleInstructions !== rootRoleInstructions();
+    existing.roleInstructions !== instructions;
 
   if (needsUpdate) {
     getDb()
       .prepare(
-        `UPDATE employees SET title = ?, role_instructions = ?, backend = ?, authority = ?,
+        `UPDATE employees SET name = ?, title = ?, role_instructions = ?, backend = ?, authority = ?,
           allowed_tools = ?, spend_limit_cents = ?, concurrency_limit = ?, paused = 0,
           status = 'idle', terminated_at = NULL, termination_reason = NULL, updated_at = ?
          WHERE company_id = ? AND id = ?`,
       )
       .run(
+        name,
         OPENMAUS_ROOT_TITLE,
-        rootRoleInstructions(),
+        instructions,
         "openmaus",
         "root",
         JSON.stringify(tools),
@@ -151,8 +147,7 @@ function ensureRootEmployee(companyId: string, name: string): { employee: Employ
  */
 export function ensureOpenMausRoot(companyId: string, actorId?: string | null): OpenMausRootStatus {
   const config = getConfig();
-  const name = config.integrations.openmaus.controllerName;
-  const { employee, created, changed: employeeChanged } = ensureRootEmployee(companyId, name);
+  const { employee, created, changed: employeeChanged } = ensureRootEmployee(companyId);
   let changed = employeeChanged;
 
   const autonomyBefore = getComputerAutonomy(companyId, employee.id);
@@ -259,10 +254,12 @@ export function ensureOpenMausRoot(companyId: string, actorId?: string | null): 
  */
 export function readOpenMausRootStatus(companyId: string): OpenMausRootStatus {
   const config = getConfig();
+  const desiredName = getCompanyProfile(companyId).assistantName;
   const employees = listEmployees(companyId);
   const employee =
     employees.find(
       (candidate) =>
+        candidate.name === desiredName ||
         candidate.name === config.integrations.openmaus.controllerName ||
         candidate.title === OPENMAUS_ROOT_TITLE,
     ) ??
@@ -274,7 +271,7 @@ export function readOpenMausRootStatus(companyId: string): OpenMausRootStatus {
   const policies = getPolicies(companyId);
   return {
     employeeId: employee?.id ?? "",
-    name: employee?.name ?? config.integrations.openmaus.controllerName,
+    name: employee?.name ?? desiredName,
     title: employee?.title ?? OPENMAUS_ROOT_TITLE,
     authority: employee?.authority ?? "none",
     backend: employee?.backend ?? "none",

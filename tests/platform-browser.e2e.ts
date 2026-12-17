@@ -114,6 +114,11 @@ async function stopServer(): Promise<void> {
 before(async () => {
   process.env.OPENCOMPANY_DEPLOY_PROVIDER = "none";
   process.env.OPENCOMPANY_BROWSER_ENABLED = "0";
+  // Keep the command deck deterministic in this check: it answers with company status.
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.OPENMAUSBOT_URL;
+  delete process.env.OPENMAUS_CONTROL_TOKEN;
+  delete process.env.OPENCOMPANY_CONTROL_TOKEN;
   companyId = seedCompany();
   const owner = getOwner(companyId);
 
@@ -342,6 +347,123 @@ test("employee spending limit starts at 100K cents and can be edited in Organiza
     await openPage(page, "/organization");
     const reloaded = page.locator(".staff-card").filter({ hasText: LIMIT_NAME });
     await reloaded.getByText("$2,500.00").waitFor({ state: "visible", timeout: 20_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test("OpenMaus first setup saves answers and the command deck survives a reload", async (t) => {
+  if (unavailable) {
+    t.skip(unavailable);
+    return;
+  }
+  const { context, page } = await openContext({ width: 1280, height: 900 });
+  try {
+    await openPage(page, "/");
+    const dialog = page.getByTestId("setup-dialog");
+    await dialog.waitFor({ state: "visible", timeout: 30_000 });
+
+    const answer = async (label: string, value: string) => {
+      await dialog.getByLabel(label).fill(value);
+      await dialog.getByRole("button", { name: "Next" }).click();
+    };
+    await answer("Company name", "Hunter Labs");
+    await answer("Address", "12 Harbor Road");
+    await answer("Phone number", "+1 555 0100");
+    await answer("Website address", "https://hunterlabs.example");
+    await answer("Mission statement", "Build calm tools for small teams.");
+    await answer("Business idea", "A platform that runs company work.");
+    await dialog.getByLabel("Assistant's name").fill("Maus");
+    await dialog.getByRole("button", { name: "Finish setup" }).click();
+    // The first request to /api/setup compiles the route in a dev server, which can be slow.
+    await dialog.waitFor({ state: "hidden", timeout: 180_000 });
+    await page.getByRole("heading", { level: 1, name: "Hunter Labs" }).waitFor({ state: "visible", timeout: 90_000 });
+
+    const savedResponse = await context.request.get(`${baseUrl}/api/setup`);
+    assert.equal(savedResponse.status(), 200);
+    const saved = (await savedResponse.json()) as {
+      profile?: { completed?: boolean; assistantName?: string; address?: string; businessIdea?: string };
+    };
+    assert.equal(saved.profile?.completed, true);
+    assert.equal(saved.profile?.assistantName, "Maus");
+    assert.equal(saved.profile?.address, "12 Harbor Road");
+    assert.equal(saved.profile?.businessIdea, "A platform that runs company work.");
+
+    // The deck saves a direction, answers it, and keeps it after a reload.
+    await page.getByLabel("Direction for the assistant").fill("Give me a status update");
+    await page.getByRole("button", { name: "Send" }).click();
+    // Keep the deck response wait generous: a cold dev server compiles the deck route on first use.
+    const entry = page.locator(".deck-entry").filter({ hasText: "Give me a status update" });
+    await entry.waitFor({ state: "visible", timeout: 30_000 });
+    await entry.locator(".deck-response").waitFor({ state: "visible", timeout: 90_000 });
+    assert.match(await entry.locator(".deck-response").innerText(), /Direction saved for Hunter Labs/);
+
+    const avatar = page.getByTestId("openmaus-avatar");
+    await avatar.waitFor({ state: "visible", timeout: 10_000 });
+    const avatarState = await avatar.getAttribute("data-state");
+    assert.ok(
+      avatarState && ["idle", "speaking", "working"].includes(avatarState),
+      `unexpected avatar state after the reply: ${avatarState}`,
+    );
+    await page.getByRole("button", { name: "Speak a direction" }).waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByRole("button", { name: /^Voice (on|off)$/ }).waitFor({ state: "visible", timeout: 10_000 });
+
+    await openPage(page, "/");
+    const reloaded = page.locator(".deck-entry").filter({ hasText: "Give me a status update" });
+    await reloaded.waitFor({ state: "visible", timeout: 60_000 });
+    await reloaded.locator(".deck-response").waitFor({ state: "visible", timeout: 30_000 });
+    assert.match(await reloaded.locator(".deck-response").innerText(), /Direction saved for Hunter Labs/);
+    assert.equal(await page.getByTestId("openmaus-avatar").getAttribute("data-state"), "idle");
+    assert.equal(await page.getByTestId("setup-dialog").count(), 0, "completed setup does not reopen by itself");
+
+    await page.getByRole("button", { name: "Setup" }).click();
+    const reopened = page.getByTestId("setup-dialog");
+    await reopened.waitFor({ state: "visible", timeout: 20_000 });
+    assert.equal(await reopened.getByLabel("Company name").inputValue(), "Hunter Labs");
+    assert.match(await reopened.innerText(), /maus/i);
+
+    // The command deck stays usable and does not overlap the panels below it on a phone.
+    const phone = await openContext({ width: 375, height: 667 });
+    try {
+      await openPage(phone.page, "/");
+      await phone.page.locator(".chat-panel").waitFor({ state: "visible", timeout: 60_000 });
+      await phone.page.locator(".deck-entry").first().waitFor({ state: "visible", timeout: 60_000 });
+      await phone.page.evaluate(`(() => {
+        const dash = document.querySelector(".dashboard");
+        const panel = document.querySelector(".chat-panel");
+        if (dash && panel) dash.scrollTop += panel.getBoundingClientRect().top - dash.getBoundingClientRect().top - 4;
+      })()`);
+      const layout = (await phone.page.evaluate(`(() => {
+        const r = (selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          return { top: b.top, bottom: b.bottom, height: b.height };
+        };
+        return {
+          clientWidth: document.documentElement.clientWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          panel: r(".chat-panel"),
+          chatWrap: r(".chat-wrap"),
+          composer: r(".deck-composer"),
+          lower: r(".dashboard-lower"),
+        };
+      })()`)) as {
+        clientWidth: number;
+        scrollWidth: number;
+        panel: { top: number; bottom: number; height: number } | null;
+        chatWrap: { top: number; bottom: number; height: number } | null;
+        composer: { top: number; bottom: number; height: number } | null;
+        lower: { top: number; bottom: number; height: number } | null;
+      };
+      assert.ok(layout.panel && layout.chatWrap && layout.composer && layout.lower, "phone deck layout is complete");
+      assert.ok(layout.scrollWidth <= layout.clientWidth + 1, "phone dashboard does not overflow sideways");
+      assert.ok(layout.panel!.bottom <= layout.lower!.top + 1, "phone deck does not overlap the lower panels");
+      assert.ok(layout.chatWrap!.height >= 300, `phone deck message area is usable (${layout.chatWrap!.height}px)`);
+      assert.ok(layout.composer!.bottom <= layout.panel!.bottom + 1, "phone deck composer fits inside the panel");
+    } finally {
+      await phone.context.close();
+    }
   } finally {
     await context.close();
   }

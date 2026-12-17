@@ -3,10 +3,13 @@ import Link from "next/link";
 import { tryGetSession } from "@/lib/session";
 import { liveModelConfigured, getConfig } from "@/lib/config";
 import { listActivity, listDecisions, listGoals, listReports } from "@/lib/domain/repo";
+import { listDeckCommands } from "@/lib/domain/deck";
+import { getCompanyProfile } from "@/lib/domain/setup";
 import { companyDashboard } from "@/lib/domain/ops";
 import { Badge, Empty, Metric, Panel, Progress, TaskStatus, relativeTime } from "@/components/ui";
 import { ActionButton, BriefForm, DecisionActions } from "@/components/OwnerConsole";
 import ChatPanel from "@/components/ChatPanel";
+import SetupWizard from "@/components/SetupWizard";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import DeliverablesPanel from "@/components/DeliverablesPanel";
 import { reviewDeliverables } from "@/lib/domain/review";
@@ -27,23 +30,11 @@ export default async function BoardroomPage() {
   const activeTasks = dash.tasks.filter((task) => ["running", "pending", "awaiting_review", "awaiting_approval"].includes(task.status));
   const completed = dash.byStatus.completed ?? 0;
   const deliverables = reviewDeliverables(company.id);
+  const profile = getCompanyProfile(company.id);
+  const deckCommands = listDeckCommands(company.id, 40);
 
   const chatConfig = getConfig();
   const chatEnabled = Boolean(chatConfig.openai.apiKey || chatConfig.integrations.openmaus.baseUrl);
-  const snapshot = {
-    company: company.name,
-    mission: company.mission,
-    halted: Boolean(company.haltedAt),
-    goals: goals.map((goal) => ({ id: goal.id, title: goal.title, status: goal.status })),
-    pendingDecisions: pending.map((decision) => ({ id: decision.id, title: decision.title, kind: decision.kind })),
-    budget: {
-      committedCents: dash.budget.committedCents,
-      annualLimitCents: dash.budget.annualLimitCents,
-      monthSpentCents: dash.budget.monthSpentCents,
-    },
-    employees: dash.employees.map((employee) => ({ name: employee.name, title: employee.title, status: employee.status })),
-    tasks: dash.tasks.slice(0, 20).map((task) => ({ title: task.title, status: task.status, kind: task.kind })),
-  };
 
   return (
     <div className="dashboard">
@@ -61,6 +52,7 @@ export default async function BoardroomPage() {
           <Badge tone={dash.worker.alive ? "ok" : "bad"}>
             {dash.worker.alive ? "Worker running" : "Worker offline"}
           </Badge>
+          <SetupWizard profile={profile} autoOpen={!profile.completed} />
           <Link href="/insights" className="btn small ghost">
             Insights →
           </Link>
@@ -135,13 +127,15 @@ export default async function BoardroomPage() {
         </Panel>
       </div>
 
-      <Panel className="chat-panel" title="Command deck" hint="OpenMaus controller · CopilotKit chat">
+      <Panel className="chat-panel" title="Command deck" hint={`${profile.assistantName} · persistent directions and replies`}>
         <ChatPanel
-          snapshot={snapshot}
+          initialCommands={deckCommands}
+          assistantName={profile.assistantName}
+          profileCompleted={profile.completed}
           enabled={chatEnabled}
           halted={Boolean(company.haltedAt)}
           pendingCount={pending.length}
-          reason="Set OPENMAUSBOT_URL or OPENAI_API_KEY to enable the CopilotKit assistant. Forms and quick actions work without it."
+          reason="OpenMaus is not connected in this mode. Directions are saved and answered with company status until OPENMAUSBOT_URL or OPENAI_API_KEY is set."
         />
       </Panel>
       </div>

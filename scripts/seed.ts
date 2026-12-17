@@ -39,6 +39,8 @@ export function seedCompany(options: { reset?: boolean } = {}) {
     // Delete in dependency order; everything is company-scoped.
     const id = existing.id;
     const tables = [
+      "deck_updates",
+      "deck_commands",
       "run_events",
       "task_runs",
       "task_dependencies",

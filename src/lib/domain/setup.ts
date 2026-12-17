@@ -1,3 +1,4 @@
+import { getConfig } from "@/lib/config";
 import { getDb, newId, nowIso } from "@/lib/db";
 import { getPolicies, recordActivity, setPolicy } from "@/lib/domain/repo";
 
@@ -231,4 +232,131 @@ export function deleteKnowledgeDocument(input: {
     payload: { docId: input.docId },
   });
   return { ok: true };
+}
+
+/** The role the owner asked the assistant to hold. */
+export const ASSISTANT_ROLE =
+  "Platform controller and network admin. Assistant to the President/CEO/Chairman. Helps direct the company on the owner's behalf.";
+
+export const SETUP_PROFILE_POLICY = "org.profile";
+
+export interface CompanyProfile {
+  completed: boolean;
+  companyName: string;
+  address: string;
+  phone: string;
+  website: string;
+  mission: string;
+  businessIdea: string;
+  assistantName: string;
+  assistantRole: string;
+  completedAt: string | null;
+  updatedAt: string | null;
+}
+
+/** Role instructions for the OpenMaus root controller, in the owner's chosen name. */
+export function assistantRoleInstructions(assistantName: string): string {
+  return [
+    `You are ${assistantName}, the platform controller and network admin for this company.`,
+    "You are the assistant to the President/CEO/Chairman and help direct the company on the owner's behalf.",
+    "You hold owner-equivalent authority granted by the owner: make any change on this server and finish every task you are given.",
+    "Use the OPENco. MCP tools at /api/mcp to create goals, assign tasks, approve decisions, grant autonomy, change policy, and run host commands.",
+    "You have host control: commands run from the host root with the host environment. The owner's emergency stop and pause still apply.",
+    "Keep an audit trail: say why you changed something in the task or note, and never invent work you did not verify.",
+  ].join("\n");
+}
+
+/** Read the first-setup answers. Live company name and mission win over stored copies. */
+export function getCompanyProfile(companyId: string): CompanyProfile {
+  const company = getDb().prepare("SELECT name, mission FROM companies WHERE id = ?").get(companyId) as
+    | { name: string; mission: string }
+    | undefined;
+  const storedValue = getPolicies(companyId)[SETUP_PROFILE_POLICY];
+  const stored =
+    storedValue && typeof storedValue === "object" ? (storedValue as Record<string, unknown>) : {};
+  const text = (key: string, fallback = "") =>
+    typeof stored[key] === "string" ? (stored[key] as string) : fallback;
+  const config = getConfig();
+  const completedAt = text("completedAt") || null;
+  return {
+    completed: Boolean(completedAt),
+    companyName: company?.name || text("companyName"),
+    address: text("address"),
+    phone: text("phone"),
+    website: text("website"),
+    mission: company?.mission || text("mission"),
+    businessIdea: text("businessIdea"),
+    assistantName: text("assistantName") || config.integrations.openmaus.controllerName,
+    assistantRole: ASSISTANT_ROLE,
+    completedAt,
+    updatedAt: text("updatedAt") || null,
+  };
+}
+
+/** Save the first-setup answers and apply them to the company and the assistant. */
+export function saveCompanyProfile(input: {
+  companyId: string;
+  ownerId: string;
+  companyName?: string;
+  address?: string;
+  phone?: string;
+  website?: string;
+  mission?: string;
+  businessIdea?: string;
+  assistantName?: string;
+}): { ok: boolean; reason?: string; profile?: CompanyProfile } {
+  const clean = (value: string | undefined, max: number) => (value ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+  const companyName = clean(input.companyName, 160);
+  const address = clean(input.address, 300);
+  const phone = clean(input.phone, 80);
+  const website = clean(input.website, 300);
+  const mission = (input.mission ?? "").trim().slice(0, 2_000);
+  const businessIdea = (input.businessIdea ?? "").trim().slice(0, 4_000);
+  const assistantName = clean(input.assistantName, 80);
+  if (!companyName) return { ok: false, reason: "The company name is required." };
+  if (!mission) return { ok: false, reason: "The mission statement is required." };
+  if (!businessIdea) return { ok: false, reason: "The business idea is required." };
+  if (!assistantName) return { ok: false, reason: "The assistant's name is required." };
+
+  const db = getDb();
+  const row = db.prepare("SELECT name, mission FROM companies WHERE id = ?").get(input.companyId) as
+    | { name: string; mission: string }
+    | undefined;
+  if (!row) return { ok: false, reason: "Company not found." };
+  const now = nowIso();
+  db.prepare("UPDATE companies SET name = ?, mission = ? WHERE id = ?").run(companyName, mission, input.companyId);
+  setPolicy(
+    input.companyId,
+    SETUP_PROFILE_POLICY,
+    {
+      companyName,
+      address,
+      phone,
+      website,
+      mission,
+      businessIdea,
+      assistantName,
+      assistantRole: ASSISTANT_ROLE,
+      completedAt: now,
+      updatedAt: now,
+    },
+    "First-setup answers: company details, mission, business idea and the assistant's name.",
+  );
+
+  // Keep the root controller's name and role instructions in step with the answers.
+  const instructions = assistantRoleInstructions(assistantName);
+  db.prepare(
+    `UPDATE employees SET name = ?, role_instructions = ?, updated_at = ?
+     WHERE company_id = ? AND (title = 'OpenMaus Root Controller' OR authority = 'root')`,
+  ).run(assistantName, instructions, now, input.companyId);
+
+  recordActivity({
+    companyId: input.companyId,
+    actorType: "human",
+    actorId: input.ownerId,
+    type: "setup.completed",
+    summary: `First setup completed for ${companyName}. The assistant is ${assistantName}.`,
+    payload: { companyName, assistantName, businessIdea },
+  });
+  return { ok: true, profile: getCompanyProfile(input.companyId) };
 }

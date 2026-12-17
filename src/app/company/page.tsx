@@ -2,9 +2,10 @@ import { redirect } from "next/navigation";
 import { tryGetSession } from "@/lib/session";
 import { getConfig } from "@/lib/config";
 import { listDepartments, listEmployees } from "@/lib/domain/repo";
-import { getPositions } from "@/lib/domain/setup";
+import { getCompanyProfile, getPositions } from "@/lib/domain/setup";
 import { Badge, Panel } from "@/components/ui";
 import { CompanyIdentityForm, DepartmentManager, PositionEditor, WorkTitleEditor } from "@/components/CompanySetup";
+import SetupWizard from "@/components/SetupWizard";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export default async function CompanySetupPage() {
   const employees = listEmployees(company.id);
   const departments = listDepartments(company.id);
   const positions = getPositions(company.id);
+  const profile = getCompanyProfile(company.id);
   const browserEnabled = getConfig().limits.browserEnabled;
 
   return (
@@ -32,6 +34,29 @@ export default async function CompanySetupPage() {
           browser {browserEnabled ? "enabled" : "disabled by OPENCOMPANY_BROWSER_ENABLED"}
         </Badge>
       </header>
+
+      <Panel
+        title="OpenMaus setup"
+        hint={profile.completed ? "Setup complete" : "Setup not finished"}
+        action={<SetupWizard profile={profile} triggerLabel="OpenMaus setup" variant="panel" />}
+      >
+        <dl className="kv">
+          <dt>Company name</dt>
+          <dd>{profile.companyName}</dd>
+          <dt>Address</dt>
+          <dd>{profile.address || "Not set"}</dd>
+          <dt>Phone</dt>
+          <dd>{profile.phone || "Not set"}</dd>
+          <dt>Website</dt>
+          <dd>{profile.website || "Not set"}</dd>
+          <dt>Business idea</dt>
+          <dd>{profile.businessIdea || "Not set"}</dd>
+          <dt>Assistant</dt>
+          <dd>
+            {profile.assistantName} — {profile.assistantRole}
+          </dd>
+        </dl>
+      </Panel>
 
       <div className="grid two">
         <Panel title="Company identity" hint={`slug ${company.slug}`}>

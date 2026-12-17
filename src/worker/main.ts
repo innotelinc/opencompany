@@ -4,6 +4,7 @@ import { listCompanies } from "@/lib/domain/repo";
 import { workerTick } from "@/lib/engine/orchestrator";
 import { ensureOpenMausRoot } from "@/lib/integrations/openmaus/controller";
 import { escalatePendingApprovals } from "@/lib/domain/approvals";
+import { processDeckCompanyTick } from "@/lib/engine/deck-runner";
 
 /**
  * Durable background worker. Runs outside the browser and outside Next.js:
@@ -59,6 +60,13 @@ async function tickOnce(): Promise<boolean> {
       // so it is where a decision the owner has not seen becomes an email.
       const escalation = await escalatePendingApprovals(company.id);
       if (escalation.sent > 0) log(`emailed ${escalation.sent} approval request(s) for ${company.slug}`);
+
+      // The command deck continues in the background whether or not a browser is open.
+      try {
+        if (await processDeckCompanyTick(company.id)) didWork = true;
+      } catch (error) {
+        log(`deck tick failed for ${company.slug}: ${error instanceof Error ? error.message : String(error)}`);
+      }
 
       didWork = didWork || Boolean(result.dispatched.length);
     } catch (error) {
