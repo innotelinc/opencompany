@@ -119,6 +119,7 @@ export default function CommandDeck({
   const seenRef = useRef<Map<string, string>>(new Map(initialCommands.map((command) => [command.id, command.response])));
   const nearBottomRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const refreshRef = useRef<() => void>(() => undefined);
   const submitRef = useRef<(text: string) => void>(() => undefined);
   const speakRef = useRef<(text: string) => void>(() => undefined);
@@ -192,6 +193,18 @@ export default function CommandDeck({
     const element = scrollRef.current;
     if (element && nearBottomRef.current) element.scrollTop = element.scrollHeight;
   }, [commands]);
+
+  // Grow the direction box with its text so lines are not clipped, up to the CSS max-height.
+  useEffect(() => {
+    const element = composerRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    const border = element.offsetHeight - element.clientHeight;
+    const limit = 110;
+    const full = element.scrollHeight + border;
+    element.style.height = `${Math.min(full, limit)}px`;
+    element.style.overflowY = full > limit ? "auto" : "hidden";
+  }, [input]);
 
   const submit = useCallback(
     async (raw?: string) => {
@@ -361,6 +374,7 @@ export default function CommandDeck({
         }}
       >
         <textarea
+          ref={composerRef}
           aria-label="Direction for the assistant"
           placeholder="Give a direction…"
           value={input}

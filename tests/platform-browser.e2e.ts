@@ -390,7 +390,19 @@ test("OpenMaus first setup saves answers and the command deck survives a reload"
     assert.equal(saved.profile?.businessIdea, "A platform that runs company work.");
 
     // The deck saves a direction, answers it, and keeps it after a reload.
-    await page.getByLabel("Direction for the assistant").fill("Give me a status update");
+    const directionBox = page.getByLabel("Direction for the assistant");
+    const restingHeight = await directionBox.evaluate((element) => element.clientHeight);
+    await directionBox.fill("First line of a longer direction\nSecond line of the direction");
+    await page
+      .waitForFunction(
+        (resting) => {
+          const box = document.querySelector('textarea[aria-label="Direction for the assistant"]') as HTMLTextAreaElement | null;
+          return Boolean(box && box.clientHeight > resting && box.scrollHeight <= box.clientHeight + 2);
+        },
+        restingHeight,
+        { timeout: 5_000 },
+      );
+    await directionBox.fill("Give me a status update");
     await page.getByRole("button", { name: "Send" }).click();
     // Keep the deck response wait generous: a cold dev server compiles the deck route on first use.
     const entry = page.locator(".deck-entry").filter({ hasText: "Give me a status update" });
