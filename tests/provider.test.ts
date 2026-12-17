@@ -14,6 +14,7 @@ import { groupGatewayModels } from "../src/lib/engine/gateway-models";
 import { classifyModelStatus, liveCandidates, orderDispatchModels, splitProvidersByHealth } from "../src/lib/engine/model-status";
 import type { ModelHealth } from "../src/lib/engine/model-status";
 import { getStoredModelHealth, recordModelHealth } from "../src/lib/engine/model-health";
+import { purposeForWork, rankModelsForPurpose } from "../src/lib/engine/model-select";
 import { seedCompany } from "../scripts/seed";
 import { cleanup } from "./helpers";
 
@@ -199,4 +200,29 @@ test("the gateway's answer decides what a route is", () => {
 test("a check result is kept with the company for the next page load", () => {
   recordModelHealth(companyId, [checked("codex/gpt-6.2-sol", "busy", "quota")]);
   assert.equal(getStoredModelHealth(companyId)["codex/gpt-6.2-sol"].status, "busy");
+});
+
+test("model selection prefers the gateway's pro auto route and puts free routes last", () => {
+  const ranked = rankModelsForPurpose(
+    [
+      "auto/best-free",
+      "auto/best-coding",
+      "auto/pro-chat",
+      "auto/pro-coding",
+      "gemini/gemini-4",
+    ],
+    "coding",
+  );
+  assert.equal(ranked[0], "auto/pro-coding");
+  assert.equal(ranked[1], "auto/pro-chat");
+  assert.ok(ranked.indexOf("auto/best-free") > ranked.indexOf("auto/best-coding"));
+  assert.equal(ranked[ranked.length - 1], "auto/best-free");
+});
+
+test("browser and build work chooses coding, other writing chooses chat", () => {
+  assert.equal(
+    purposeForWork({ title: "React redesign", description: "Build and preview the site", allowedTools: ["browser.session"] }),
+    "coding",
+  );
+  assert.equal(purposeForWork({ title: "Write a short memo", description: "Summarize the week" }), "chat");
 });

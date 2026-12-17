@@ -79,10 +79,17 @@ export function getConfig() {
       // Voice: open-source TTS/STT over OpenAI-compatible HTTP. Speaches serves
       // Kokoro/Piper voices and faster-whisper; Chatterbox serves cloned voices.
       voice: {
-        provider: (process.env.OPENCOMPANY_TTS_PROVIDER ?? "speaches").toLowerCase(),
+        provider: (process.env.OPENCOMPANY_TTS_PROVIDER ?? "auto").toLowerCase(),
         baseUrl: (process.env.OPENCOMPANY_TTS_URL ?? "").replace(/\/+$/, ""),
         model: process.env.OPENCOMPANY_TTS_MODEL?.trim() ?? "",
         voice: process.env.OPENCOMPANY_TTS_VOICE?.trim() ?? "af_heart",
+        // Deepgram Aura-2 realistic voices. Use a direct key when set, or the
+        // existing OpenAI-compatible gateway (which serves deepgram/* models).
+        deepgram: {
+          apiKey: process.env.DEEPGRAM_API_KEY?.trim() ?? "",
+          model: process.env.OPENCOMPANY_DEEPGRAM_MODEL?.trim() || "aura-2-orion-en",
+          baseUrl: (process.env.OPENCOMPANY_DEEPGRAM_URL?.trim() || "https://api.deepgram.com/v1").replace(/\/+$/, ""),
+        },
         sttProvider: (process.env.OPENCOMPANY_STT_PROVIDER ?? "speaches").toLowerCase(),
         sttBaseUrl: (process.env.OPENCOMPANY_STT_URL ?? process.env.OPENCOMPANY_TTS_URL ?? "").replace(/\/+$/, ""),
         sttModel: process.env.OPENCOMPANY_STT_MODEL?.trim() ?? "Systran/faster-whisper-base",

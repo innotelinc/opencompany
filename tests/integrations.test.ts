@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { OpenMausClient, type FetchLike } from "../src/lib/integrations/openmaus/client";
 import { apiRoot, voiceStatus } from "../src/lib/integrations/voice";
+import { botPurpose, needsModelSelection } from "../src/lib/integrations/openmaus/models";
 import { demuxDockerStream, dockerEndpoint } from "../src/lib/integrations/desktop/docker";
 import { desktopKey } from "../src/lib/integrations/desktop";
 
@@ -18,6 +19,7 @@ test("the OpenMaus client sends the pairing bearer and the documented paths", as
     calls.push({ url, init });
     if (url.endsWith("/api/bots?messages=0")) return json({ bots: [{ id: "b1", name: "openco:e1" }] });
     if (url.endsWith("/api/bots")) return json({ bot: { id: "b2", name: "New" } });
+    if (url.endsWith("/api/bots/b1")) return json({ bot: { id: "b1", name: "openco:e1", modelSelection: { instanceId: "openaiCompat", model: "auto/pro-coding" } } });
     if (url.endsWith("/api/bots/b1/tasks")) return json({ task: { threadId: "t1" } });
     if (url.endsWith("/api/bots/b1/messages")) return json({ messageId: "m1", at: "now" });
     if (url.includes("/api/threads/t1/messages")) return json({ messages: [{ id: "m1", kind: "text", text: "Done" }] });
@@ -27,6 +29,10 @@ test("the OpenMaus client sends the pairing bearer and the documented paths", as
 
   assert.deepEqual(await client.bots(), [{ id: "b1", name: "openco:e1" }]);
   assert.equal((await client.createBot("New")).id, "b2");
+  const moved = await client.updateBotModel("b1", { instanceId: "openaiCompat", model: "auto/pro-coding" }, "t1");
+  assert.equal(moved.modelSelection?.model, "auto/pro-coding");
+  const patch = calls.find((call) => call.url.endsWith("/api/bots/b1") && call.init?.method === "PATCH")!;
+  assert.equal(JSON.parse(String(patch.init?.body)).threadId, "t1");
   assert.equal((await client.createTask("b1", "Ship it")).threadId, "t1");
   await client.sendMessage("b1", "hello", "t1");
   assert.equal((await client.messages("t1"))[0]?.text, "Done");
@@ -62,12 +68,35 @@ test("waiting stops calling the harness once the owner stops the run", async () 
   );
 });
 
-test("voice is off until a server address is set", () => {
-  const status = voiceStatus();
-  assert.equal(status.tts.configured, Boolean(process.env.OPENCOMPANY_TTS_URL));
-  assert.equal(status.stt.configured, Boolean(process.env.OPENCOMPANY_STT_URL ?? process.env.OPENCOMPANY_TTS_URL));
+test("voice uses Deepgram Aura-2 through the gateway when selected", () => {
+  const keys = ["OPENCOMPANY_TTS_PROVIDER", "OPENAI_API_KEY", "OPENCOMPANY_TTS_URL", "DEEPGRAM_API_KEY"] as const;
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.OPENCOMPANY_TTS_PROVIDER = "deepgram";
+    process.env.OPENAI_API_KEY = "test-gateway-key";
+    process.env.OPENCOMPANY_TTS_URL = "http://127.0.0.1:8000";
+    delete process.env.DEEPGRAM_API_KEY;
+    const status = voiceStatus();
+    assert.equal(status.tts.provider, "deepgram");
+    assert.equal(status.tts.engine, "deepgram-gateway");
+    assert.equal(status.tts.configured, true);
+    assert.match(status.tts.model, /^aura-2-/);
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
   assert.equal(apiRoot("http://127.0.0.1:8000/"), "http://127.0.0.1:8000/v1");
   assert.equal(apiRoot("http://127.0.0.1:8000/v1/"), "http://127.0.0.1:8000/v1");
+});
+
+test("old free bot routes are treated as needing a new model", () => {
+  assert.equal(needsModelSelection({ modelSelection: { instanceId: "openaiCompat", model: "auto/best-free" } }), true);
+  assert.equal(needsModelSelection({ modelSelection: { instanceId: "openaiCompat", model: "auto/pro-coding" } }), false);
+  assert.equal(needsModelSelection({ modelSelection: { instanceId: "groq", model: "openai/gpt-oss-120b" } }), false);
+  assert.equal(botPurpose({ name: "Milo", title: "Website Designer" }), "coding");
+  assert.equal(botPurpose({ name: "Registrar", title: "Registrar" }), "chat");
 });
 
 test("desktop keys are safe container names and Docker hosts parse", () => {

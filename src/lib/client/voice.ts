@@ -169,8 +169,9 @@ export function useVoiceInput(options: { onFinal: (text: string) => void; lang?:
 }
 
 /**
- * Voice output: the browser's own speech synthesis first, then the owner's
- * configured server voice (/api/voice/tts) when the browser has none.
+ * Voice output: the configured realistic server voice (/api/voice/tts, for
+ * example Deepgram Aura-2) plays first. The browser's speech synthesis is the
+ * fallback when no server voice is configured or reachable.
  */
 export function useVoiceOutput() {
   const [speaking, setSpeaking] = useState(false);
@@ -223,6 +224,35 @@ export function useVoiceOutput() {
       cancel();
       const spoken = clean.slice(0, 1_200);
 
+      // Play the realistic server voice first (Deepgram Aura-2 or another
+      // configured speech server). Only use the browser voice if it is absent.
+      try {
+        const response = await fetch("/api/voice/tts", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: spoken, format: "mp3" }),
+        });
+        if (response.ok) {
+          const url = URL.createObjectURL(await response.blob());
+          urlRef.current = url;
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          audio.onended = () => {
+            if (urlRef.current === url) {
+              URL.revokeObjectURL(url);
+              urlRef.current = null;
+            }
+            finish();
+          };
+          setSpeaking(true);
+          setSupported(true);
+          await audio.play();
+          return;
+        }
+      } catch {
+        /* fall through to the browser voice */
+      }
+
       if (
         typeof window !== "undefined" &&
         "speechSynthesis" in window &&
@@ -247,38 +277,11 @@ export function useVoiceOutput() {
           setSupported(true);
           return;
         } catch {
-          /* fall through to the server voice */
+          /* no browser voice available */
         }
       }
-
-      try {
-        const response = await fetch("/api/voice/tts", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: spoken }),
-        });
-        if (!response.ok) {
-          setSupported(false);
-          return;
-        }
-        const url = URL.createObjectURL(await response.blob());
-        urlRef.current = url;
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        audio.onended = () => {
-          if (urlRef.current === url) {
-            URL.revokeObjectURL(url);
-            urlRef.current = null;
-          }
-          finish();
-        };
-        setSpeaking(true);
-        setSupported(true);
-        await audio.play();
-      } catch {
-        setSpeaking(false);
-        setSupported(false);
-      }
+      setSpeaking(false);
+      setSupported(false);
     },
     [cancel, finish],
   );

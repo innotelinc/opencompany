@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fail, readJson } from "@/lib/api";
 import { getSession } from "@/lib/session";
 import { openMausClient, openMausStatus } from "@/lib/integrations/openmaus";
+import { syncOpenMausBotModels } from "@/lib/integrations/openmaus/models";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +34,11 @@ export async function POST(request: Request) {
   const client = openMausClient();
   try {
     if (body.action === "health") return NextResponse.json({ ok: true, health: await client.health() });
-    if (body.action !== "send") return fail("Unknown action. Use health or send.");
+    if (body.action === "syncModels") {
+      const sync = await syncOpenMausBotModels({ client });
+      return NextResponse.json({ ...sync, ok: sync.ok });
+    }
+    if (body.action !== "send") return fail("Unknown action. Use health, send or syncModels.");
     const botId = body.botId?.trim();
     const text = body.text?.trim();
     if (!botId) return fail("botId is required.");

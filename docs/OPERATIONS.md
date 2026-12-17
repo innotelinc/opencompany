@@ -39,6 +39,7 @@ Copy `.env.example` to `.env`. Secrets belong in the server environment only.
 | `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Authentik is unavailable” |
 | `OPENMAUS_CONTROL_TOKEN` | — | Bearer token OpenMaus bots use for `/api/mcp` and `/api/openmaus/control` |
 | `OPENCOMPANY_OPENMAUS_ROOT` | auto (`1` when openmaus backend or token) | `0` disables the OpenMaus root controller grant |
+| `OPENCOMPANY_TTS_PROVIDER` / `OPENCOMPANY_DEEPGRAM_MODEL` / `DEEPGRAM_API_KEY` | `deepgram` / `aura-2-orion-en` / — | Realistic Deepgram Aura-2 voice through the gateway or a direct key; falls back to browser speech |
 
 Budget and plan policies live in the `policies` table (visible in
 Administration) and are enforced at dispatch, not in the UI.

@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const body = await readJson<{ text?: string; voice?: string; format?: "wav" | "mp3" }>(request);
   if (!body.text?.trim()) return fail("text is required.");
   try {
-    const audio = await synthesize(body.text, { voice: body.voice, format: body.format ?? "wav" });
+    const audio = await synthesize(body.text, { voice: body.voice, format: body.format ?? "mp3" });
     return new Response(new Blob([new Uint8Array(audio.bytes)], { type: audio.mime }), {
       headers: {
         "content-type": audio.mime,

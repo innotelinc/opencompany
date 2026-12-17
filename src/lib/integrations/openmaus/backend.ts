@@ -1,6 +1,8 @@
 import { getConfig } from "@/lib/config";
 import { RunStoppedError } from "@/lib/engine/adapters/llm";
 import { readArtifactFiles } from "@/lib/engine/artifacts";
+import { purposeForWork } from "@/lib/engine/model-select";
+import { OPENMAUS_COMPAT_INSTANCE, pickOpenMausModel } from "./models";
 import type {
   AgentBackend,
   AgentRunInput,
@@ -8,7 +10,7 @@ import type {
   PlanProposal,
   ReviewVerdict,
 } from "@/lib/engine/types";
-import { OpenMausClient, OpenMausError, type OpenMausBot } from "./client";
+import { OpenMausClient, OpenMausError, type OpenMausBot, type OpenMausModelSelection } from "./client";
 
 /**
  * Runs an OPENco. employee on an OpenMausBot bot.
@@ -39,7 +41,20 @@ export class OpenMausBackend implements AgentBackend {
       token: config.token,
       timeoutMs: config.timeoutMs,
     });
-    const bot = await this.ensureBot(client, `${config.botPrefix}:${input.employee.id}`);
+    const purpose = purposeForWork({
+      title: input.task.title,
+      description: input.task.description,
+      brief: input.brief,
+      allowedTools: input.employee.allowedTools,
+    });
+    let modelSelection: OpenMausModelSelection | undefined;
+    try {
+      const choice = await pickOpenMausModel(purpose);
+      if (choice) modelSelection = { instanceId: OPENMAUS_COMPAT_INSTANCE, model: choice.model };
+    } catch {
+      // Keep the bot's saved model when the gateway check cannot run.
+    }
+    const bot = await this.ensureBot(client, `${config.botPrefix}:${input.employee.id}`, modelSelection);
     // Every run gets its own conversation: concurrent employees and repeated
     // reviews must not share one thread's context.
     const threadId = (await client.createTask(bot.id, `OPENco. · ${input.task.title}`)).threadId;
@@ -116,12 +131,31 @@ export class OpenMausBackend implements AgentBackend {
     };
   }
 
-  private async ensureBot(client: OpenMausClient, name: string): Promise<OpenMausBot> {
+  private async ensureBot(
+    client: OpenMausClient,
+    name: string,
+    modelSelection?: OpenMausModelSelection,
+  ): Promise<OpenMausBot> {
     const bots = await client.bots();
     const existing = bots.find((bot) => bot.name === name);
-    if (existing) return existing;
+    if (existing) {
+      const current = existing.modelSelection;
+      const canMove = !current?.instanceId || current.instanceId === OPENMAUS_COMPAT_INSTANCE;
+      if (modelSelection && canMove && current?.model !== modelSelection.model) {
+        try {
+          return await client.updateBotModel(
+            existing.id,
+            modelSelection,
+            existing.threadId ?? existing.tasks?.[0]?.threadId,
+          );
+        } catch {
+          // An older harness may refuse the switch; keep the existing bot running.
+        }
+      }
+      return existing;
+    }
     try {
-      return await client.createBot(name);
+      return await client.createBot(name, undefined, modelSelection);
     } catch (error) {
       // Two workers can race to create the same employee bot; the second create
       // failing is not an outage if the bot now exists.

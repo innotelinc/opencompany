@@ -17,12 +17,23 @@ export interface OpenMausOptions {
   fetchImpl?: FetchLike;
 }
 
+export interface OpenMausModelSelection {
+  instanceId: string;
+  model: string;
+  effort?: string;
+  variant?: string;
+}
+
 export interface OpenMausBot {
   id: string;
   name: string;
+  title?: string;
+  description?: string;
   threadId?: string;
   busy?: boolean;
   model?: string;
+  modelSelection?: OpenMausModelSelection | null;
+  tasks?: Array<{ id?: string; threadId?: string; modelSelection?: OpenMausModelSelection | null }>;
 }
 
 export interface OpenMausMessage {
@@ -103,12 +114,32 @@ export class OpenMausClient {
     return (body.bots ?? []).filter((bot) => typeof bot?.id === "string");
   }
 
-  async createBot(name: string, instructions?: string): Promise<OpenMausBot> {
+  async createBot(
+    name: string,
+    instructions?: string,
+    modelSelection?: OpenMausModelSelection,
+  ): Promise<OpenMausBot> {
     const body = await this.request<{ bot?: OpenMausBot }>("POST", "/api/bots", {
       name,
       ...(instructions ? { instructions } : {}),
+      ...(modelSelection ? { modelSelection } : {}),
     });
     if (!body.bot?.id) throw new OpenMausError("OpenMausBot created no bot for the harness request.");
+    return body.bot;
+  }
+
+  /** Move a bot and all of its threads to another model. */
+  async updateBotModel(
+    botId: string,
+    modelSelection: OpenMausModelSelection,
+    threadId?: string,
+  ): Promise<OpenMausBot> {
+    const body = await this.request<{ bot?: OpenMausBot }>(
+      "PATCH",
+      `/api/bots/${encodeURIComponent(botId)}`,
+      { modelSelection, ...(threadId ? { threadId } : {}) },
+    );
+    if (!body.bot?.id) throw new OpenMausError("OpenMausBot returned no bot after the model update.");
     return body.bot;
   }
 

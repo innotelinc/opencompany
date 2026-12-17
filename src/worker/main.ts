@@ -3,6 +3,7 @@ import { getConfig } from "@/lib/config";
 import { listCompanies } from "@/lib/domain/repo";
 import { workerTick } from "@/lib/engine/orchestrator";
 import { ensureOpenMausRoot } from "@/lib/integrations/openmaus/controller";
+import { syncOpenMausBotModels } from "@/lib/integrations/openmaus/models";
 import { escalatePendingApprovals } from "@/lib/domain/approvals";
 import { processDeckCompanyTick } from "@/lib/engine/deck-runner";
 
@@ -94,6 +95,21 @@ async function main() {
       } catch (error) {
         log(`could not prepare the OpenMaus root controller for ${company.slug}: ${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+  }
+
+  // Keep OpenMausBot's bots on the best live gateway model. This repairs bots
+  // pinned to retired routes such as auto/best-free without a manual step.
+  if (getConfig().integrations.openmaus.baseUrl) {
+    try {
+      const sync = await syncOpenMausBotModels();
+      if (sync.updated.length) {
+        log(`OpenMausBot models updated: ${sync.updated.map((entry) => `${entry.name} ${entry.from} -> ${entry.to}`).join(", ")}`);
+      } else if (!sync.ok) {
+        log(`OpenMausBot model sync skipped: ${sync.error ?? "no live model answered"}`);
+      }
+    } catch (error) {
+      log(`OpenMausBot model sync failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

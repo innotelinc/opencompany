@@ -33,8 +33,10 @@ OPENCOMPANY_OPENMAUS_BOT_PREFIX=openco
 
 `OpenMausBackend` (`src/lib/integrations/openmaus/backend.ts`):
 
-- finds or creates one bot per employee (`openco:<employeeId>`), then opens a
-  task thread and sends the assignment;
+- finds or creates one bot per employee (`openco:<employeeId>`), chooses the
+  best live gateway model for the work (coding/browser work gets the pro coding
+  route), and updates bots pinned to a retired route automatically;
+- opens a task thread and sends the assignment;
 - gives the bot the employee's **workspace path**, and reads the deliverable
   back from that directory — not from the reply;
 - asks for one JSON object for `plan` and `review` tasks, and fails closed if
@@ -118,9 +120,18 @@ The emergency stop and employee pause still win over root. The owner can revoke
 the grant with `OPENCOMPANY_OPENMAUS_ROOT=0` or
 `POST /api/openmaus/control {"action":"computers.autonomy","employeeId":"...","mode":"guarded"}`.
 
-## 2. Voice without a voice vendor
+## 2. Voice: Deepgram Aura-2 with a local fallback
+
+The browser plays the configured server voice first (Deepgram Aura-2, for
+example `aura-2-orion-en` for Dean) and falls back to browser speech synthesis
+only when no server voice is available.
 
 ```bash
+OPENCOMPANY_TTS_PROVIDER=deepgram       # uses the gateway key, or DEEPGRAM_API_KEY
+OPENCOMPANY_DEEPGRAM_MODEL=aura-2-orion-en
+DEEPGRAM_API_KEY=                       # optional; the gateway serves deepgram/* models too
+
+# Optional local fallback when Deepgram is not configured
 OPENCOMPANY_TTS_PROVIDER=speaches       # or chatterbox
 OPENCOMPANY_TTS_URL=http://127.0.0.1:8000
 OPENCOMPANY_TTS_MODEL=speaches-ai/Kokoro-82M-v1.0-ONNX
@@ -131,16 +142,19 @@ OPENCOMPANY_STT_URL=http://127.0.0.1:8000
 OPENCOMPANY_STT_MODEL=Systran/faster-whisper-base
 ```
 
+With `OPENCOMPANY_TTS_PROVIDER=auto`, Deepgram is used when a direct key or the
+OpenAI-compatible gateway key is set; otherwise the local server is used.
+
 Routes:
 
-- `POST /api/voice/tts` `{ text, voice?, format? }` → audio bytes
+- `POST /api/voice/tts` `{ text, voice?, format? }` → audio bytes (MP3 by default)
 - `POST /api/voice/stt` (raw `audio/wav`) → `{ text }`
 - `POST /api/voice/stt?language=de`
 
 Both require the owner session. The CopilotKit console gets a
 `read_reply_aloud` action that plays the returned audio.
 
-Start the servers with `deploy/integrations/docker-compose.yml`:
+Start the local fallback servers with `deploy/integrations/docker-compose.yml`:
 
 ```bash
 docker compose -f deploy/integrations/docker-compose.yml up -d

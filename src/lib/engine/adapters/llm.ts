@@ -2,9 +2,9 @@ import { z } from "zod";
 import { getConfig } from "@/lib/config";
 import { getProviderModel, setProviderModel } from "@/lib/domain/provider";
 import { recordActivity } from "@/lib/domain/repo";
-import { getStoredModelHealth, LIVENESS_TTL_MS, probeModels, recordModelHealth } from "@/lib/engine/model-health";
-import { listGatewayProviders } from "@/lib/engine/gateway-models";
-import { liveCandidates, orderDispatchModels, sampleModels } from "@/lib/engine/model-status";
+import { getStoredModelHealth, LIVENESS_TTL_MS, recordModelHealth } from "@/lib/engine/model-health";
+import { orderDispatchModels } from "@/lib/engine/model-status";
+import { pickBestModel, purposeForWork, type ModelPurpose } from "@/lib/engine/model-select";
 import { browserAvailability, openBrowserSession } from "@/lib/computers/browser";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
@@ -331,34 +331,25 @@ function systemPrompt(input: AgentRunInput): string {
  * configured models cannot answer, this probes the gateway's current chat routes
  * and saves the first live one as provider.model, so the next run starts there.
  */
-async function discoverLiveModel(companyId: string, tried: readonly string[]): Promise<string | null> {
-  const catalogue = await listGatewayProviders();
-  if (!catalogue.ok) return null;
-  const skip = new Set(tried);
-  const samples = [
-    ...new Set(
-      catalogue.providers.flatMap((provider) =>
-        sampleModels(
-          provider.models.filter((model) => !skip.has(model)),
-          3,
-        ),
-      ),
-    ),
-  ];
-  if (samples.length === 0) return null;
-  const probes = await probeModels(samples, 12);
-  recordModelHealth(companyId, probes);
-  const health = Object.fromEntries(probes.map((entry) => [entry.model, entry]));
-  const model = liveCandidates(catalogue.providers, health, tried)[0] ?? null;
-  if (!model) return null;
+async function discoverLiveModel(
+  companyId: string,
+  tried: readonly string[],
+  purpose: ModelPurpose = "chat",
+): Promise<string | null> {
+  // Rank the gateway's current catalogue by how well each route fits the work,
+  // then probe the best ones. This prefers the gateway's pro auto routes over
+  // stale or free routes that can return unknown_model.
+  const choice = await pickBestModel({ companyId, purpose, exclude: tried, limit: 6 });
+  if (!choice) return null;
+  const model = choice.model;
   const previous = getProviderModel(companyId);
   setProviderModel({ companyId, model });
   recordActivity({
     companyId,
     actorType: "system",
     type: "provider.model_changed",
-    summary: `Gateway recheck selected ${model}; the configured model was unavailable.`,
-    payload: { model, previous },
+    summary: `Gateway recheck selected ${model} for ${purpose} work; the configured model was unavailable.`,
+    payload: { model, previous, purpose, detail: choice.health.detail },
   });
   return model;
 }
@@ -368,6 +359,7 @@ export async function callModel(
   tools: Record<string, unknown>[],
   signal: AbortSignal,
   companyId: string,
+  options: { purpose?: ModelPurpose } = {},
 ) {
   const config = getConfig();
   if (!config.openai.apiKey) {
@@ -422,9 +414,20 @@ export async function callModel(
           const body = await response.text().catch(() => "");
           lastError = `Model provider returned ${response.status} for ${model}: ${body.slice(0, 300) || response.statusText}`;
           const wait = cooldownMsFrom(body, response.headers.get("retry-after"));
-          // A rejected credential or a retired route never succeeds on a retry:
-          // remember it, try the next configured model, and then recheck the
-          // gateway before giving up on the run.
+          // A route that disappeared (404 or model_not_found) is dead until the
+          // gateway catalogue changes. Remember it and move to the next route.
+          if (
+            response.status === 404 ||
+            /model_not_found|model not found|unknown model|not available in the active live catalog|unsupported model/i.test(body)
+          ) {
+            recordModelHealth(companyId, [
+              { model, status: "dead", at: new Date().toISOString(), detail: lastError.slice(0, 240) },
+            ]);
+            break;
+          }
+          // A rejected credential never succeeds on a retry: remember it, try
+          // the next configured model, and then recheck the gateway before
+          // giving up on the run.
           if (authFailure(response.status, body)) {
             authError = lastError;
             break;
@@ -470,7 +473,7 @@ export async function callModel(
     }
     if (rechecked) break;
     rechecked = true;
-    const live = await discoverLiveModel(companyId, tried);
+    const live = await discoverLiveModel(companyId, tried, options.purpose ?? "chat");
     if (!live) break;
     models = [live];
     authError = null;
@@ -495,6 +498,12 @@ export class LlmBackend implements AgentBackend {
 
   async run(input: AgentRunInput): Promise<AgentRunResult> {
     const written = new Set<string>();
+    const purpose = purposeForWork({
+      title: input.task.title,
+      description: input.task.description,
+      brief: input.brief,
+      allowedTools: input.employee.allowedTools,
+    });
     let tokensIn = 0;
     let tokensOut = 0;
     const messages: ChatMessage[] = [
@@ -514,7 +523,7 @@ export class LlmBackend implements AgentBackend {
       }, 120_000);
       let response;
       try {
-        response = await callModel(messages, tools, controller.signal, input.task.companyId);
+        response = await callModel(messages, tools, controller.signal, input.task.companyId, { purpose });
       } catch (error) {
         // Our own ceiling fired: a slow or cooling provider is infrastructure,
         // not a failed employee. Surface it as an outage so the worker backs off
