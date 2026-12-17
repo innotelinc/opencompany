@@ -547,8 +547,10 @@ To stop the host compiling, switch the application's build pack to **Docker Imag
 `ghcr.io/innotelinc/opencompany` and tag `latest`, then deploy once. The API accepts
 the same two fields, `docker_registry_image_name` and `docker_registry_image_tag`, on
 `PATCH /api/v1/applications/{uuid}`, but its documented `build_pack` values do not
-include the image pack, so the panel is the reliable way to switch. After that a push
-only pulls the new image.
+include the image pack, so the panel is the reliable way to switch. Because Coolify's
+manual GitHub webhook excludes Docker-image applications, the image workflow calls
+`POST /api/v1/deploy` on Coolify after pushing the image, using the
+`COOLIFY_TOKEN` repository secret, and waits for the deployment to finish.
 
 Because the deployment record lives on the Coolify host, a deployment from here is
 confirmed by its effect: the `workerId` in `/api/health` names the running container
@@ -616,23 +618,23 @@ and a changed artifact invalidates the approval hash.
 
 ### Auto-deploy on push
 
-A push to `main` rebuilds the same Coolify application in place. The repository has
-one GitHub webhook, `push` only:
+A push to `main` builds the image with `.github/workflows/build-image.yml` and then
+asks Coolify to replace the same application in place. The workflow calls
+`POST https://deploy.innotel.us/api/v1/deploy?uuid=xhcfqbmdjqirmk04fe8bx2xk&force=false`
+with the `COOLIFY_TOKEN` repository secret and waits until the deployment finishes.
+This is needed because Coolify's manual GitHub webhook excludes Docker-image
+applications (`build_pack=dockerimage`), so that webhook does not queue this app.
 
-```
-https://deploy.innotel.us/webhooks/source/github/events/manual
-```
+The same application — same uuid, same domain, same `.data` volume — gets its new
+container; nothing creates or clones an application. `deploy.innotel.us` is the
+public front's route to Coolify; it proxies to `192.168.1.113:8000`, which forwards
+to Coolify on `192.168.1.52:8000`.
 
-`deploy.innotel.us` is the public front's route to Coolify; it proxies to
-`192.168.1.113:8000`, which forwards to Coolify on `192.168.1.52:8000`. Coolify
-matches the delivery to the application by repository (`innotelinc/opencompany`) and
-branch (`main`), checks the `X-Hub-Signature-256` HMAC against the application's
-`manual_webhook_secret_github`, and queues a normal deployment of that application —
-same uuid, same domain, same `.data` volume, one container replaced by its
-successor. Nothing creates or clones an application.
-
-Auto deploy must stay enabled in the application's settings for a delivery to start
-a build; the webhook alone does not override that.
+For a Git-based application (not Docker Image), the repository's push webhook
+`https://deploy.innotel.us/webhooks/source/github/events/manual` matches by repository
+(`innotelinc/opencompany`) and branch (`main`), checks `X-Hub-Signature-256` against
+`manual_webhook_secret_github`, and queues a deployment. Auto deploy must stay
+enabled in the application's settings for that delivery to start a build.
 
 A failed build removes only the container it was about to start, so the version
 already serving keeps answering until a deployment succeeds.
