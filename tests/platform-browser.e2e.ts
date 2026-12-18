@@ -668,10 +668,18 @@ test("CopilotKit assistant loads from the dashboard and sidebar and answers thro
     const input = chat.locator(".copilotKitInput textarea");
     await input.waitFor({ state: "visible", timeout: 60_000 });
     // Compile /api/copilotkit before the UI sends, so its first dev compile is not part of the reply wait.
-    await context.request.get(`${baseUrl}/api/copilotkit`, { timeout: 180_000, failOnStatusCode: false });
+    await context.request.post(`${baseUrl}/api/copilotkit`, {
+      data: { method: "info" },
+      timeout: 180_000,
+      failOnStatusCode: false,
+    });
+    // The send button says Loading until the client has the default agent from the runtime.
+    const sendButton = chat.locator('[data-testid="copilot-send-button"][aria-label="Send"]');
+    await sendButton.waitFor({ state: "visible", timeout: 120_000 });
     const prompt = "Browser check: report company status";
     await input.fill(prompt);
-    await chat.locator('[data-testid="copilot-send-button"]').click();
+    await sendButton.click();
+    await chat.getByText(prompt).waitFor({ state: "visible", timeout: 30_000 });
     try {
       await chat.getByText(MOCK_OPENMAUS_REPLY).waitFor({ state: "visible", timeout: 180_000 });
     } catch (error) {

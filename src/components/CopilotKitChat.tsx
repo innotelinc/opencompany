@@ -213,7 +213,7 @@ export default function CopilotKitChat({
   }
   return (
     <div className="copilot-pane">
-      <CopilotKit runtimeUrl="/api/copilotkit" showDevConsole={false}>
+      <CopilotKit runtimeUrl="/api/copilotkit" useSingleEndpoint showDevConsole={false}>
         <OwnerActions snapshot={snapshot} />
         <CopilotChat
           labels={{
