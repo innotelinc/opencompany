@@ -379,6 +379,7 @@ page. The only routes reachable signed out are `/api/health` and `/api/public-si
 | `POST /api/computers/<employeeId>` | `action`: `takeover`, `release`, or `autonomy` with `mode` `guarded`, `yolo` or `host_control`, optional `reason`. |
 | `PATCH /api/projects/<id>` | `goalId` — which goal a project serves, or null. |
 | `POST /api/deployments` | `commit` (7–40 hex), `phase` `start` or `finish`, optional `source`, `status`, `detail` — what `scripts/deploy.sh` posts so a deploy appears in the console while it runs. |
+| `POST /api/assistant` | owner actions from the CopilotKit chat, in two steps: `{ action, args }` returns a summary and a short-lived, single-use confirmation token; the same action and args with `confirmationToken` run once and are audited. Refuses changed args, expired or reused tokens and other owners. |
 | `POST /api/copilotkit` | the owner chat, routed to the OpenMaus controller (Dean) and the OpenCompany MCP tools, with the live gateway model as fallback. Answers 503 with an explanation when neither OpenMausBot nor a model key is configured; the forms and decision buttons do not need one. |
 
 ### Paging the activity trail

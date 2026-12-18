@@ -205,17 +205,27 @@ to **CopilotKit** at `/assistant` (also in the sidebar). `/assistant` mounts
 
 | Action | Calls |
 |---|---|
-| `submit_customer_brief` | `POST /api/brief` |
-| `decide_pending_request` | `POST /api/decisions/<id>` |
-| `stop_the_company` | `POST /api/company` |
-| `ask_openmaus_bot` | `POST /api/integrations/openmaus` |
-| `read_reply_aloud` | `POST /api/voice/tts` |
-| `open_bot_desktop` | `POST /api/computers/desktop` |
+| `submit_customer_brief` | `POST /api/assistant` |
+| `decide_pending_request` | `POST /api/assistant` |
+| `stop_the_company` | `POST /api/assistant` |
+| `ask_openmaus_bot` | `POST /api/assistant` |
+| `read_reply_aloud` | `POST /api/assistant` |
+| `open_bot_desktop` | `POST /api/assistant` |
+
+Every chat action uses two server-checked steps. The first `POST /api/assistant`
+with `{ action, args }` returns a summary and a short-lived, single-use
+confirmation token bound to the signed-in owner, the action and the exact
+arguments. The owner confirms that summary, then the second request adds the
+`confirmationToken` and the server runs the action once. Changed arguments, an
+expired token, a reused token or a different owner are refused. Each blocked
+attempt and each confirmed run writes an audit event (`assistant.action_blocked`,
+`assistant.action` or `assistant.action_failed`) with the owner, confirmation id
+and outcome, in addition to the domain command's own audit entry. Decision
+approvals stay bound to the reviewed action hash.
 
 `GET /api/integrations/status` reports what is configured (never a key). The
-model still cannot approve an owner decision through the chat: approvals remain
-server-side decisions bound to an action hash. The OpenMaus root controller is
-the one explicit owner-granted exception described above.
+OpenMaus root controller is the one explicit owner-granted exception described
+above.
 
 ## Repository note
 
