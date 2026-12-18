@@ -380,27 +380,16 @@ function Contact({ facts }: { facts: PublicSiteFacts }) {
           <h1>Bring us the hard part.</h1>
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
         </div>
-        <div className="box">
-          <form
-            className="contact-form"
-            action={`mailto:${CONTACT_EMAIL}`}
-            method="post"
-            encType="text/plain"
+        <div className="box contact-card">
+          <small>Start a conversation</small>
+          <h2>Tell us what you need.</h2>
+          <p>The button opens a new email in your mail app. Add a little detail and we will reply.</p>
+          <a
+            className="contact-button"
+            href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Innotel Labs enquiry")}`}
           >
-            <div className="field">
-              <label htmlFor="contact-name">Your name</label>
-              <input id="contact-name" name="name" type="text" autoComplete="name" required />
-            </div>
-            <div className="field">
-              <label htmlFor="contact-email">Email</label>
-              <input id="contact-email" name="email" type="email" autoComplete="email" required />
-            </div>
-            <div className="field">
-              <label htmlFor="contact-message">What would you like to know?</label>
-              <textarea id="contact-message" name="message" rows={6} required />
-            </div>
-            <button type="submit">Open in mail client</button>
-          </form>
+            Open in mail client
+          </a>
         </div>
       </section>
 
@@ -433,7 +422,7 @@ Served by the application at \`/site\` and checked on a recurring availability r
 
 - \`index.html\` — Innotel Labs home page with work, products, approach and contact
 - \`about.html\` — what we build and how we work
-- \`contact.html\` — contact details and enquiry form (mail client, no backend)
+- \`contact.html\` — contact details and a button that opens the mail app (no backend)
 - \`styles.css\` — one stylesheet, responsive, no external assets
 
 ## Source

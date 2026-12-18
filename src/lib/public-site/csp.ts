@@ -52,10 +52,9 @@ export function contentSecurityPolicy(html?: string): string {
     `style-src ${style.join(" ")}`,
     "img-src 'self' data:",
     "font-src 'self'",
-    // The contact page posts to a mailto: address. `'none'` blocked that, so the
-    // button did nothing at all while the page told the visitor it would open their
-    // mail client. Only the scheme is named: a form still cannot reach a server.
-    "form-action mailto:",
+    // The contact page uses a direct mailto: link, not a form. No page has a form,
+    // so form submissions stay blocked.
+    "form-action 'none'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
   ].join("; ");

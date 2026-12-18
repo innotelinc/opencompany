@@ -192,31 +192,17 @@ dt { font-size: 13px; color: var(--soft); }
 .page-intro h1, .page-intro p { max-width: 760px; }
 .page-intro p { font-size: 19px; }
 
-.contact-form { display: grid; gap: 12px; }
-.contact-form .field { display: grid; gap: 4px; }
-.contact-form label { font-size: 13px; color: var(--soft); font-weight: 600; }
-.contact-form input, .contact-form textarea {
-  width: 100%;
-  font: inherit;
-  color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
-}
-.contact-form textarea { min-height: 120px; resize: vertical; }
-.contact-form button {
-  justify-self: start;
-  font: inherit;
-  cursor: pointer;
-  border: 1px solid var(--primary);
+.contact-card h2 { margin-bottom: 12px; }
+.contact-card p { margin: 0 0 20px; }
+#contact a.contact-button {
+  display: inline-block;
   background: var(--primary);
   color: #ffffff;
   border-radius: 30px;
   padding: 10px 18px;
   font-weight: 650;
 }
-.contact-form button:hover { filter: brightness(1.08); }
+#contact a.contact-button:hover { text-decoration: none; filter: brightness(1.08); }
 #contact-details dl { margin: 0; }
 
 @media (max-width: 940px) {

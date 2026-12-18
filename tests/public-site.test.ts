@@ -72,6 +72,16 @@ test("the rendered pages carry the brief's palette, not hardcoded defaults", () 
   assert.match(files["styles.css"], /--accent: #abcdef/);
 });
 
+test("the contact page opens the mail app with a direct mailto link and no form or script", () => {
+  const files = renderPublicSite(facts);
+  const contact = files["contact.html"];
+  assert.match(contact, /<a class="contact-button" href="mailto:hello@innotel\.us\?subject=/);
+  assert.doesNotMatch(contact, /<form[\s>]/);
+  for (const page of ["index.html", "about.html", "contact.html"]) {
+    assert.doesNotMatch(files[page], /<script[\s>]/);
+  }
+});
+
 test("copy is escaped rather than injected", () => {
   const files = renderPublicSite({ ...facts, customer: '<script>alert("x")</script>' });
   assert.doesNotMatch(files["index.html"], /<script>alert/);

@@ -34,12 +34,11 @@ test("non-HTML files are served with the same narrowing", () => {
   assert.doesNotMatch(policy, /unsafe/);
 });
 
-test("the contact form may hand off to a mail client, and to nothing else", () => {
+test("no form action is allowed", () => {
   const policy = contentSecurityPolicy("<p>plain</p>");
-  assert.match(policy, /form-action mailto:/);
-  assert.doesNotMatch(policy, /form-action 'mailto:'/);
-  // No wildcard, no http(s) origin: a submitted form cannot reach a server.
-  assert.doesNotMatch(policy, /form-action[^;]*(\*|https?:)/);
+  assert.match(policy, /form-action 'none'/);
+  // No wildcard, no scheme and no http(s) origin: a form cannot submit anywhere.
+  assert.doesNotMatch(policy, /form-action[^;]*(mailto|\*|https?:)/);
 });
 
 test("hashes are stable and de-duplicated per page", () => {
