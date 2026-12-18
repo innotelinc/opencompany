@@ -146,6 +146,7 @@ Current platform features:
 | `npm run site:publish` | Publish `src/lib/public-site/site.tsx` to `/site` after its checks pass (also runs automatically before `npm start` on each deploy) |
 | `npm test` | Policy, recovery, isolation and full-slice tests |
 | `npm run typecheck` | TypeScript, no emit |
+| `npm run test:live` | Live browser check of `/site` (desktop and phone layouts, colour switch, phone menu, contact mailto button, CSP header, console errors); runs every 30 minutes in GitHub Actions |
 | `npm run check:remote` | Typecheck and tests in the running app container (needs no local `node_modules`; pass `-- --typecheck`, `-- --tests-only`, or test files) |
 | `npm run build` | Production Next.js build |
 

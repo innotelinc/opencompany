@@ -441,6 +441,13 @@ matches the source, a routine pass is recorded against that version without crea
 a duplicate. A drifted or failed version is replaced by a fresh checked source
 version, so the hourly pass cannot overwrite the reviewed site.
 
+`.github/workflows/public-site-live.yml` runs `npm run test:live` every 30 minutes
+against the deployed site. The browser check covers the desktop and phone layouts,
+the colour switch, the phone menu, the contact mailto button, the CSP header and
+console errors, so a regression fails the workflow without a manual look. It reads
+`PUBLIC_SITE_CHECK_URL` (default `https://opencompany.innotel.site/site`) and the
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE` override for a local browser.
+
 Browser steps are optional: install Playwright and Chromium (`npm i -D playwright &&
 npx playwright install chromium`) and set `OPENCOMPANY_BROWSER_ENABLED=1`. Browsers
 launch inside the employee workspace only. The local install was verified by

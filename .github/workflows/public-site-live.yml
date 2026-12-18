@@ -1,0 +1,35 @@
+name: Public site live check
+
+# Runs the live browser check against the deployed public site on a schedule.
+# It catches regressions in the desktop and phone layouts, colour switch,
+# phone menu, contact mailto button, CSP header and console output without a
+# manual check. Run it by hand with workflow_dispatch.
+
+on:
+  schedule:
+    # Every 30 minutes, away from the top of the hour.
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm run test:live
+        env:
+          PUBLIC_SITE_CHECK_URL: https://opencompany.innotel.site/site
