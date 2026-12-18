@@ -1,7 +1,8 @@
 import "./helpers";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import { createServer, type Server } from "node:http";
 import net from "node:net";
 import path from "node:path";
 import test, { after, before } from "node:test";
@@ -19,6 +20,7 @@ import {
   listEmployees,
 } from "../src/lib/domain/repo";
 import { closeDb } from "../src/lib/db";
+import { getCompanyProfile, saveCompanyProfile } from "../src/lib/domain/setup";
 import { seedCompany } from "../scripts/seed";
 import { cleanup, testDir } from "./helpers";
 
@@ -35,6 +37,89 @@ let serverLog = "";
 let browser: Browser | null = null;
 let unavailable: string | null = null;
 let artifactCounter = 0;
+let mockOpenMaus: Server | null = null;
+let mockOpenMausUrl = "";
+let mockOpenMausReplyEnabled = false;
+const MOCK_OPENMAUS_REPLY = "Mock OpenMaus reply: the company is steady.";
+let mockOpenMausMessages: Array<{
+  id: string;
+  kind: string;
+  role: string;
+  text: string;
+  from?: { botId: string };
+}> = [];
+let mockOpenMausCounter = 0;
+
+async function startMockOpenMaus(): Promise<void> {
+  const server = createServer((request, response) => {
+    const json = (status: number, payload: unknown) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(payload));
+    };
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const method = request.method ?? "GET";
+
+    if (method === "GET" && url.pathname === "/api/bots") {
+      const bots = mockOpenMausReplyEnabled
+        ? [
+            {
+              id: "bot-openmaus",
+              name: getCompanyProfile(companyId).assistantName,
+              busy: false,
+            },
+          ]
+        : [];
+      json(200, { bots });
+      return;
+    }
+    if (method === "POST" && /^\/api\/bots\/[^/]+\/tasks$/.test(url.pathname)) {
+      json(200, { task: { threadId: "omb-browser-thread" } });
+      return;
+    }
+    if (method === "GET" && url.pathname === "/api/threads/omb-browser-thread/messages") {
+      json(200, { messages: mockOpenMausMessages });
+      return;
+    }
+    if (method === "POST" && /^\/api\/bots\/[^/]+\/messages$/.test(url.pathname)) {
+      let raw = "";
+      request.on("data", (chunk: Buffer) => {
+        raw += chunk.toString();
+      });
+      request.on("end", () => {
+        let text = "";
+        try {
+          text = String((JSON.parse(raw || "{}") as { text?: string }).text ?? "");
+        } catch {
+          text = "";
+        }
+        mockOpenMausCounter += 1;
+        const messageId = `mock-user-${mockOpenMausCounter}`;
+        mockOpenMausMessages.push({ id: messageId, kind: "text", role: "user", text });
+        if (mockOpenMausReplyEnabled) {
+          mockOpenMausCounter += 1;
+          mockOpenMausMessages.push({
+            id: `mock-bot-${mockOpenMausCounter}`,
+            kind: "text",
+            role: "bot",
+            text: MOCK_OPENMAUS_REPLY,
+            from: { botId: "bot-openmaus" },
+          });
+        }
+        json(200, { messageId, at: new Date().toISOString() });
+      });
+      return;
+    }
+    json(404, { error: "not found" });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  mockOpenMaus = server;
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  mockOpenMausUrl = `http://127.0.0.1:${port}`;
+}
 
 function artifactDir(html: string): string {
   const dir = path.join(testDir, "artifacts", `browser-${++artifactCounter}`);
@@ -79,6 +164,22 @@ function freePort(): Promise<number> {
   });
 }
 
+function killServerTree(child: ChildProcess, force: boolean): void {
+  try {
+    if (process.platform === "win32") {
+      // Windows needs the whole tree: next dev starts compiler children that keep
+      // the test process (and its output pipes) alive if only the wrapper is killed.
+      if (child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      return;
+    }
+    const signal = force ? "SIGKILL" : "SIGTERM";
+    if (child.pid) process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch {
+    /* already gone */
+  }
+}
+
 async function stopServer(): Promise<void> {
   const child = server;
   if (!child) return;
@@ -93,28 +194,19 @@ async function stopServer(): Promise<void> {
       resolve();
     };
     const timer = setTimeout(() => {
-      try {
-        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
-      } catch {
-        /* already gone */
-      }
+      killServerTree(child, true);
       finish();
     }, 4_000);
     child.once("exit", finish);
-    try {
-      if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGTERM");
-      else child.kill("SIGTERM");
-    } catch {
-      finish();
-    }
+    killServerTree(child, false);
   });
 }
 
 before(async () => {
   process.env.OPENCOMPANY_DEPLOY_PROVIDER = "none";
   process.env.OPENCOMPANY_BROWSER_ENABLED = "0";
-  // Keep the command deck deterministic in this check: it answers with company status.
+  // Keep the command deck deterministic in this check: the mock OpenMaus harness
+  // reports no bots until the CopilotKit test turns its reply on.
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENMAUSBOT_URL;
   delete process.env.OPENMAUS_CONTROL_TOKEN;
@@ -173,6 +265,7 @@ before(async () => {
     userAgent: "platform-browser-check",
   }).token;
 
+  await startMockOpenMaus();
   const port = await freePort();
   baseUrl = `http://127.0.0.1:${port}`;
   server = spawn(
@@ -187,7 +280,15 @@ before(async () => {
     ],
     {
       cwd: process.cwd(),
-      env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+      env: {
+        ...process.env,
+        NEXT_TELEMETRY_DISABLED: "1",
+        OPENMAUSBOT_URL: mockOpenMausUrl,
+        OPENAI_API_KEY: "",
+        OPENMAUSBOT_TOKEN: "",
+        OPENMAUS_CONTROL_TOKEN: "",
+        OPENCOMPANY_CONTROL_TOKEN: "",
+      },
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
     },
@@ -228,6 +329,11 @@ before(async () => {
 after(async () => {
   await browser?.close().catch(() => undefined);
   await stopServer();
+  if (mockOpenMaus) {
+    mockOpenMaus.closeAllConnections();
+    await new Promise<void>((resolve) => mockOpenMaus!.close(() => resolve()));
+    mockOpenMaus = null;
+  }
   closeDb();
   cleanup();
 });
@@ -503,6 +609,75 @@ test("OpenMaus first setup saves answers and the command deck survives a reload"
       }
     }
   } finally {
+    await context.close();
+  }
+});
+
+test("CopilotKit assistant loads from the dashboard and sidebar and answers through OpenMaus", async (t) => {
+  if (unavailable) {
+    t.skip(unavailable);
+    return;
+  }
+  const { context, page } = await openContext({ width: 1280, height: 900 });
+  // Do not make this focused check wait while unrelated dashboard polling routes compile in dev.
+  await context.route(/\/api\/(deck|live)(\?|$)/, (route) => route.abort());
+  // This test can run alone, before the setup test has closed the first-run dialog.
+  const profile = getCompanyProfile(companyId);
+  if (!profile.completed) {
+    const saved = saveCompanyProfile({
+      companyId,
+      ownerId: getOwner(companyId).id,
+      companyName: profile.companyName || "Openco Test Studio",
+      address: profile.address || "12 Harbor Road",
+      phone: profile.phone || "+1 555 0100",
+      website: profile.website || "https://test-studio.example",
+      mission: profile.mission || "Build calm tools for small teams.",
+      businessIdea: profile.businessIdea || "A platform that runs company work.",
+      assistantName: profile.assistantName || "Dean",
+    });
+    assert.equal(saved.ok, true, saved.reason ?? "test setup should save");
+  }
+  mockOpenMausMessages = [];
+  mockOpenMausReplyEnabled = true;
+  try {
+    await openPage(page, "/");
+    const dashboardLink = page.locator(".chat-mode-tabs").getByRole("tab", { name: /CopilotKit/ });
+    await dashboardLink.waitFor({ state: "visible", timeout: 60_000 });
+    await dashboardLink.click();
+    // The first request to /assistant compiles the large CopilotKit bundle in a dev server.
+    try {
+      await page.waitForURL(`${baseUrl}/assistant`, { timeout: 600_000 });
+      await page.locator(".copilotKitChat").waitFor({ state: "visible", timeout: 600_000 });
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nCurrent URL: ${page.url()}\nNext dev log:\n${serverLog}`,
+      );
+    }
+    await page.getByRole("heading", { name: "CopilotKit chat", level: 2 }).waitFor({ state: "visible" });
+
+    await page.locator("nav.nav").getByRole("link", { name: "Boardroom" }).click();
+    await page.waitForURL(`${baseUrl}/`, { timeout: 60_000 });
+    await page.locator("nav.nav").getByRole("link", { name: "CopilotKit" }).click();
+    await page.waitForURL(`${baseUrl}/assistant`, { timeout: 60_000 });
+    const chat = page.locator(".copilotKitChat");
+    await chat.waitFor({ state: "visible", timeout: 60_000 });
+
+    const input = chat.locator(".copilotKitInput textarea");
+    await input.waitFor({ state: "visible", timeout: 60_000 });
+    const prompt = "Browser check: report company status";
+    await input.fill(prompt);
+    await chat.locator('[data-testid="copilot-send-button"]').click();
+    await chat.getByText(MOCK_OPENMAUS_REPLY).waitFor({ state: "visible", timeout: 90_000 });
+    assert.ok(
+      mockOpenMausMessages.some((message) => message.role === "user" && message.text === prompt),
+      "the CopilotKit message reached the mocked OpenMaus harness",
+    );
+    assert.ok(
+      mockOpenMausMessages.some((message) => message.role === "bot" && message.text === MOCK_OPENMAUS_REPLY),
+      "the mocked OpenMaus bot posted a reply",
+    );
+  } finally {
+    mockOpenMausReplyEnabled = false;
     await context.close();
   }
 });
