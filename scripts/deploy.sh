@@ -82,6 +82,9 @@ deploy() {
   echo "[deploy] building"
   npm run build
 
+  echo "[deploy] syncing public site from source"
+  npm run site:publish -- --optional
+
   echo "[deploy] restarting $SERVICES"
   # shellcheck disable=SC2086
   systemctl restart $SERVICES

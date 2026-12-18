@@ -143,7 +143,7 @@ Current platform features:
 | `npm run db:reset` | Clear company data and reseed |
 | `npm run db:migrate` | Apply SQL migrations |
 | `npm run demo` | Deterministic end-to-end slice |
-| `npm run site:publish` | Publish `src/lib/public-site/site.tsx` to `/site` after its checks pass |
+| `npm run site:publish` | Publish `src/lib/public-site/site.tsx` to `/site` after its checks pass (also runs automatically before `npm start` on each deploy) |
 | `npm test` | Policy, recovery, isolation and full-slice tests |
 | `npm run typecheck` | TypeScript, no emit |
 | `npm run check:remote` | Typecheck and tests in the running app container (needs no local `node_modules`; pass `-- --typecheck`, `-- --tests-only`, or test files) |

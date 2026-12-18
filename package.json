@@ -12,6 +12,7 @@
     "dev:worker": "tsx watch src/worker/main.ts",
     "dev:all": "node scripts/dev-all.mjs",
     "build": "next build",
+    "prestart": "tsx scripts/publish-public-site.ts --optional",
     "start": "next start -p 3000",
     "deploy": "bash scripts/deploy.sh",
     "worker": "tsx src/worker/main.ts",

@@ -417,6 +417,12 @@ can pin an older checked version from **Deliverables** (stored as the
 `public_site.active_version_id` policy); clearing the pin serves the newest passing
 version again.
 
+Each deploy also syncs `/site` to the source site in `src/lib/public-site`. The
+`prestart` hook runs the same checked publish before `npm start`, inside the Docker
+entrypoint. When the served version already matches the source, no new version is
+written. When the source differs, a new checked version is published and any older
+pin is released so the deployed source is live.
+
 Read-only client links open the same checked files under `/share/<token>/`. They can
 be given a label and an expiry of 1–365 days, are listed and revoked from the same
 panel, and stop working immediately on expiry or revocation.

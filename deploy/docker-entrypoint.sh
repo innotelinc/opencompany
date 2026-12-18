@@ -20,5 +20,8 @@ if [ "${OPENCOMPANY_SEED:-0}" = "1" ]; then
   npx tsx scripts/seed.ts
 fi
 
+# Sync /site from src/lib/public-site before the worker or web can serve.
+npm run site:publish -- --optional
+
 npm run worker &
 exec npm start
