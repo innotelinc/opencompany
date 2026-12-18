@@ -48,6 +48,7 @@ let mockOpenMausMessages: Array<{
   text: string;
   from?: { botId: string };
 }> = [];
+let mockOpenMausRequests: string[] = [];
 let mockOpenMausCounter = 0;
 
 async function startMockOpenMaus(): Promise<void> {
@@ -58,6 +59,7 @@ async function startMockOpenMaus(): Promise<void> {
     };
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const method = request.method ?? "GET";
+    mockOpenMausRequests.push(`${method} ${url.pathname}${url.search}`);
 
     if (method === "GET" && url.pathname === "/api/bots") {
       const bots = mockOpenMausReplyEnabled
@@ -638,6 +640,7 @@ test("CopilotKit assistant loads from the dashboard and sidebar and answers thro
     assert.equal(saved.ok, true, saved.reason ?? "test setup should save");
   }
   mockOpenMausMessages = [];
+  mockOpenMausRequests = [];
   mockOpenMausReplyEnabled = true;
   try {
     await openPage(page, "/");
@@ -664,10 +667,19 @@ test("CopilotKit assistant loads from the dashboard and sidebar and answers thro
 
     const input = chat.locator(".copilotKitInput textarea");
     await input.waitFor({ state: "visible", timeout: 60_000 });
+    // Compile /api/copilotkit before the UI sends, so its first dev compile is not part of the reply wait.
+    await context.request.get(`${baseUrl}/api/copilotkit`, { timeout: 180_000, failOnStatusCode: false });
     const prompt = "Browser check: report company status";
     await input.fill(prompt);
     await chat.locator('[data-testid="copilot-send-button"]').click();
-    await chat.getByText(MOCK_OPENMAUS_REPLY).waitFor({ state: "visible", timeout: 90_000 });
+    try {
+      await chat.getByText(MOCK_OPENMAUS_REPLY).waitFor({ state: "visible", timeout: 180_000 });
+    } catch (error) {
+      const chatText = await chat.innerText().catch(() => "");
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nCurrent URL: ${page.url()}\nChat text:\n${chatText}\nMock requests:\n${mockOpenMausRequests.join("\n")}\nMock messages:\n${JSON.stringify(mockOpenMausMessages)}\nNext dev log:\n${serverLog}`,
+      );
+    }
     assert.ok(
       mockOpenMausMessages.some((message) => message.role === "user" && message.text === prompt),
       "the CopilotKit message reached the mocked OpenMaus harness",
