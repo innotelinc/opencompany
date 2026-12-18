@@ -36,7 +36,8 @@ test("non-HTML files are served with the same narrowing", () => {
 
 test("the contact form may hand off to a mail client, and to nothing else", () => {
   const policy = contentSecurityPolicy("<p>plain</p>");
-  assert.match(policy, /form-action 'mailto:'/);
+  assert.match(policy, /form-action mailto:/);
+  assert.doesNotMatch(policy, /form-action 'mailto:'/);
   // No wildcard, no http(s) origin: a submitted form cannot reach a server.
   assert.doesNotMatch(policy, /form-action[^;]*(\*|https?:)/);
 });
