@@ -43,7 +43,13 @@ test("the React public site ships the same files and passes the deliverable chec
 
   const results = runChecks(
     new Map(Object.entries(files)),
-    ["html_structure", "balanced_tags", "stylesheet_present", "accessibility_basics"],
+    [
+      "html_structure",
+      "balanced_tags",
+      "stylesheet_present",
+      "accessibility_basics",
+      "customer_requirements_covered",
+    ],
   );
   const failed = results.filter((result) => !result.passed);
   assert.deepEqual(failed, [], `checks failed: ${JSON.stringify(failed)}`);

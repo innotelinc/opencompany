@@ -403,9 +403,17 @@ Open \`index.html\` locally, or use the Preview panel in OPENco..
  */
 function publicSiteFiles(brief: BriefFacts): Record<string, string> {
   // The company's own site is React-authored (src/lib/public-site/site.tsx) and
-  // rendered to static files; only the brand facts come from the brief, so an
-  // improvement pass cannot drift away from the owner's stated brand.
-  return renderPublicSite({ ...brief, customer: "OPENco." });
+  // rendered to static files. The reviewed Innotel Labs design owns its brand
+  // palette, so an older brief cannot repaint it on the next improvement pass.
+  return renderPublicSite({
+    ...brief,
+    customer: "Innotel Labs",
+    industry: "Applied AI, learning platforms and platform operations",
+    contactEmail: "hello@innotel.us",
+    primaryColor: "#5f3fe6",
+    accentColor: "#baaaff",
+    notes: "Reviewed Innotel Labs React homepage.",
+  });
 }
 
 export class DeterministicBackend implements AgentBackend {

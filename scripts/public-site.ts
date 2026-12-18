@@ -29,14 +29,14 @@ export const PUBLIC_SITE_BRIEF = "Public site brief";
 export const PUBLIC_SITE_EMPLOYEE = "Nova Reyes";
 
 const PUBLIC_SITE_KNOWLEDGE = [
-  "Customer: OPENco.",
-  "Industry: AI company operating system",
-  "Sections: Home, About, Principles, Contact",
+  "Customer: Innotel Labs",
+  "Industry: Applied AI, learning platforms and platform operations",
+  "Sections: Home, About, Services, Contact",
   "Tone: direct, calm, technically credible",
-  "Contact email: hello@openco.innotel.tech",
-  "Primary color: #1f3d34",
-  "Accent color: #d8a24a",
-  "Notes: OPENco. by Innotel Labs. Owners set direction, budget and approvals; AI employees plan, build, check and review the work. Nothing external happens without the owner.",
+  "Contact email: hello@innotel.us",
+  "Primary color: #5f3fe6",
+  "Accent color: #baaaff",
+  "Notes: Innotel Labs builds AI classrooms, tools for phone teams and the infrastructure that keeps them running. Products: Telno (https://telno.services/), AthenIQ (https://atheniq.institute/), Cerulean (https://cerulean.innotel.us/) and ONYX.",
   "Constraints: static files only; no trackers or external assets; the contact form must not claim a backend.",
   "Web team: the web lead builds and ships the site; a separate reviewer signs off; the public site developer reports to the web lead.",
   "Availability: this site is the company's public face and must answer 24/7. Keep the last passing version online; never let an improvement pass take the site down.",

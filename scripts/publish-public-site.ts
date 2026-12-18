@@ -34,13 +34,13 @@ if (!company) throw new Error("No company found. Run `npm run db:seed` first.");
 const files = new Map(
   Object.entries(
     renderPublicSite({
-      customer: "OPENco.",
-      industry: "AI company operating system",
-      contactEmail: "hello@openco.innotel.tech",
-      primaryColor: "#1f3d34",
-      accentColor: "#d8a24a",
+      customer: "Innotel Labs",
+      industry: "Applied AI, learning platforms and platform operations",
+      contactEmail: "hello@innotel.us",
+      primaryColor: "#5f3fe6",
+      accentColor: "#baaaff",
       tone: "direct, calm, technically credible",
-      notes: "Tech-first rebuild for a technical audience.",
+      notes: "Reviewed Innotel Labs React homepage.",
     }),
   ),
 );

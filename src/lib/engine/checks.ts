@@ -145,7 +145,9 @@ const CHECKS: Record<string, { description: string; run: CheckFn }> = {
       for (const section of required) {
         if (!prose.includes(section)) return { passed: false, detail: `Missing required section: ${section}.` };
       }
-      if (!/<h1[^>]*>[^<]{3,}<\/h1>/i.test(index)) return { passed: false, detail: "The landing page has no headline." };
+      const headline = index.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? "";
+      const headlineText = headline.replace(/<[^>]+>/g, "").trim();
+      if (headlineText.length < 3) return { passed: false, detail: "The landing page has no headline." };
       return { passed: true, detail: "About, services and contact content are present." };
     },
   },

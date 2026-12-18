@@ -5,15 +5,11 @@ import { publicStylesheet } from "@/lib/public-site/styles";
 /**
  * The company's public site: React components rendered to static files.
  *
- * Still deliberately static — no client bundle, no hydration, no external assets
- * — so the site stays fast, works while the application behind it is busy, and
- * can be served under a policy that allows nothing inline.
- *
- * This pass moves the design from a dark product page to a light editorial
- * dossier: a numbered index down the side, serif headlines, hairline rules and
- * prose that reads like documentation. The claims are the same ones the software
- * enforces; the voice is calmer and the hierarchy is built for reading, not for
- * scrolling past.
+ * The home page is the reviewed Innotel Labs React design: a light page with
+ * the real mark, the reference navigation, linked products, complete contact
+ * details and the colour-mode switch. It stays static — no client bundle, no
+ * hydration, no external assets — so the site keeps a strict content-security
+ * policy and works while the application behind it is busy.
  */
 export interface PublicSiteFacts {
   customer: string;
@@ -25,23 +21,159 @@ export interface PublicSiteFacts {
   notes?: string;
 }
 
-const NAV: [href: string, label: string, key: string][] = [
-  ["index.html", "Overview", "home"],
-  ["about.html", "About", "about"],
-  ["contact.html", "Contact", "contact"],
+const BRAND = "Innotel Labs";
+const CONTACT_EMAIL = "hello@innotel.us";
+const ADMISSIONS_EMAIL = "admissions@atheniq.institute";
+const ATHENIQ_URL = "https://atheniq.institute/";
+const CERULEAN_URL = "https://cerulean.innotel.us/";
+const TELNO_URL = "https://telno.services/";
+const ZEUS_URL = "https://zeus.innotel.us/";
+
+type PageKey = "home" | "about" | "contact";
+
+interface CardItem {
+  name: string;
+  description: string;
+  href?: string;
+}
+
+const WORK_ITEMS: CardItem[] = [
+  {
+    name: "Applied AI",
+    description: "We test how well AI retrieves evidence and answers questions.",
+  },
+  {
+    name: "Learning platforms",
+    description: "Students learn in live AI classrooms and earn verifiable credentials.",
+  },
+  {
+    name: "Platform & operations",
+    description: "We manage identity, storage and network services.",
+  },
 ];
+
+const PRODUCT_ITEMS: CardItem[] = [
+  { name: "Telno", description: "Phone services for teams.", href: TELNO_URL },
+  { name: "AthenIQ", description: "Online degrees and AI classrooms.", href: ATHENIQ_URL },
+  { name: "Cerulean", description: "DNS and TLS management.", href: CERULEAN_URL },
+  { name: "ONYX", description: "Storage, identity and edge operations." },
+];
+
+const APPROACH_ITEMS: CardItem[] = [
+  {
+    name: "Test against real work",
+    description: "We compare model answers with known outcomes before release.",
+  },
+  {
+    name: "Stay responsible",
+    description: "We monitor services and document how to recover when something fails.",
+  },
+];
+
+function LogoMark() {
+  return (
+    <svg width="44" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <rect width="48" height="48" rx="12" fill="#191430" />
+      <circle cx="24" cy="24" r="13" stroke="#5f3fe6" strokeWidth="2.4" />
+      <circle cx="24" cy="24" r="5" fill="#5f3fe6" />
+      <path
+        d="M24 7v7M24 34v7M7 24h7M34 24h7"
+        stroke="#5f3fe6"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function sectionHref(page: PageKey, section: "work" | "products" | "approach") {
+  return page === "home" ? `#${section}` : `index.html#${section}`;
+}
+
+function contactHref(page: PageKey) {
+  return page === "about" ? "index.html#contact" : "#contact";
+}
+
+function SiteHeader({ page }: { page: PageKey }) {
+  const home = page === "home";
+  return (
+    <header>
+      <a className="logo" href={home ? "#top" : "index.html"}>
+        <LogoMark />
+        <span>
+          {BRAND}
+          <small>Applied intelligence</small>
+        </span>
+      </a>
+      <input
+        className="nav-toggle"
+        type="checkbox"
+        id="nav-toggle"
+        aria-label="Open navigation menu"
+      />
+      <label className="menu" htmlFor="nav-toggle">
+        Menu
+      </label>
+      <nav aria-label="Main navigation">
+        <a href={sectionHref(page, "work")}>What we build</a>
+        <a href={sectionHref(page, "products")}>Products</a>
+        <a href={sectionHref(page, "approach")}>How we work</a>
+        <a href={ATHENIQ_URL}>AthenIQ Institute</a>
+        <a className="cta" href={contactHref(page)}>
+          Talk to us
+        </a>
+        <input
+          className="theme-toggle"
+          type="checkbox"
+          id="theme-toggle"
+          role="switch"
+          aria-label="Switch colour mode"
+        />
+        <label className="moon" htmlFor="theme-toggle" title="Switch colour mode">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M21 14A9 9 0 0110 3a9 9 0 1011 11Z"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+          </svg>
+        </label>
+      </nav>
+    </header>
+  );
+}
+
+function SiteFooter({ page }: { page: PageKey }) {
+  return (
+    <footer>
+      <span>
+        © 2026 {BRAND}. All rights reserved.
+        <br />
+        Built in the open, run with care.
+      </span>
+      <nav aria-label="Footer navigation">
+        <a href={sectionHref(page, "work")}>What we build</a>
+        <a href={sectionHref(page, "products")}>Products</a>
+        <a href={ATHENIQ_URL}>AthenIQ Institute</a>
+        <a href={ZEUS_URL}>Zeus phone</a>
+        <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
+      </nav>
+    </footer>
+  );
+}
 
 function Layout({
   facts,
+  page,
   title,
   description,
-  active,
   children,
 }: {
   facts: PublicSiteFacts;
+  page: PageKey;
   title: string;
   description: string;
-  active: string;
   children: ReactNode;
 }) {
   return (
@@ -51,39 +183,68 @@ function Layout({
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title}</title>
         <meta name="description" content={description} />
+        <meta name="brand-customer" content={facts.customer} />
+        <link
+          rel="icon"
+          href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23191430'/%3E%3Ccircle cx='24' cy='24' r='13' fill='none' stroke='%235f3fe6' stroke-width='2.4'/%3E%3Ccircle cx='24' cy='24' r='5' fill='%235f3fe6'/%3E%3Cpath d='M24 7v7M24 34v7M7 24h7M34 24h7' stroke='%235f3fe6' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"
+        />
         <link rel="stylesheet" href="styles.css" />
       </head>
       <body>
         <a className="skip" href="#main">
           Skip to content
         </a>
-        <header className="masthead">
-          <a className="wordmark" href="index.html">
-            <span className="wordmark-rule" aria-hidden="true" />
-            <span className="wordmark-text">{facts.customer}</span>
-          </a>
-          <p className="masthead-note mono">{facts.industry}</p>
-          <nav aria-label="Main navigation">
-            {NAV.map(([href, label, key]) => (
-              <a key={key} href={href} aria-current={key === active ? "page" : undefined}>
-                {label}
-              </a>
-            ))}
-          </nav>
-        </header>
-
-        <main id="main">{children}</main>
-
-        <footer className="colophon">
-          <p className="mono tiny">
-            {facts.customer} — {facts.industry}
-          </p>
-          <p className="mono tiny">
-            <a href={`mailto:${facts.contactEmail}`}>{facts.contactEmail}</a>
-          </p>
-        </footer>
+        <div id="top" className="site">
+          <SiteHeader page={page} />
+          <main id="main">{children}</main>
+          <SiteFooter page={page} />
+        </div>
       </body>
     </html>
+  );
+}
+
+function BoxCard({ name, description, href }: CardItem) {
+  const body = (
+    <>
+      {href ? <b aria-hidden="true">↗</b> : null}
+      <h3>{name}</h3>
+      <p>{description}</p>
+    </>
+  );
+  return href ? (
+    <a className="box" href={href}>
+      {body}
+    </a>
+  ) : (
+    <article className="box">{body}</article>
+  );
+}
+
+function ContactList() {
+  return (
+    <dl>
+      <div>
+        <dt>General</dt>
+        <dd>
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </dd>
+      </div>
+      <div>
+        <dt>AthenIQ admissions</dt>
+        <dd>
+          <a href={`mailto:${ADMISSIONS_EMAIL}`}>{ADMISSIONS_EMAIL}</a>
+        </dd>
+      </div>
+      <div>
+        <dt>Operations</dt>
+        <dd>24/7 for operated services</dd>
+      </div>
+      <div>
+        <dt>Where</dt>
+        <dd>United States · remote-first</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -91,179 +252,75 @@ function Home({ facts }: { facts: PublicSiteFacts }) {
   return (
     <Layout
       facts={facts}
-      active="home"
-      title={`${facts.customer} — AI staff with the owner's signature on it`}
-      description="An operating model for AI employees: named roles, enforceable authority, work checked against the artifact, and a public site that is watched rather than assumed."
+      page="home"
+      title={`${BRAND} — Applied AI, built for the work that matters.`}
+      description="Innotel Labs builds AI classrooms, tools for phone teams and the infrastructure that keeps them running."
     >
-      <section className="opening">
-        <p className="kicker mono">
-          <span className="kicker-mark" aria-hidden="true" />
-          AI company operating system
-        </p>
-        <h1>
-          AI staff, with your signature still on it.
-        </h1>
-        <p className="lede">
-          {facts.customer} gives each AI employee a role, a machine and a durable queue. Work moves through planning,
-          execution, automated checks and an independent review — then stops at your desk for anything that leaves the
-          building.
-        </p>
-        <div className="actions">
-          <a className="button" href="about.html">
-            How it is built
-          </a>
-          <a className="button quiet" href="contact.html">
-            Ask the owner a question
-          </a>
-        </div>
-        <dl className="ledger">
-          <div>
-            <dt className="mono">worker</dt>
-            <dd>leased, never duplicated</dd>
-          </div>
-          <div>
-            <dt className="mono">authority</dt>
-            <dd>decided server-side</dd>
-          </div>
-          <div>
-            <dt className="mono">completion</dt>
-            <dd>artifact plus review</dd>
-          </div>
-          <div>
-            <dt className="mono">external</dt>
-            <dd>owner decision</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="chapter" id="services">
-        <header className="chapter-head">
-          <span className="chapter-no mono">01 — Services</span>
-          <h2>What we actually run</h2>
-          <p className="chapter-note">
-            Three engagements, all of them the same engine pointed at a different kind of work.
+      <section className="hero">
+        <div>
+          <small>{BRAND}</small>
+          <h1>
+            Applied AI, built for the <em>work that matters.</em>
+          </h1>
+          <p>
+            We build AI classrooms, tools for phone teams and the infrastructure that keeps them running.
           </p>
-        </header>
-        <div className="entries">
-          <article className="entry">
-            <p className="entry-tag mono">delivery</p>
-            <h3>A working team for a defined job</h3>
-            <p>
-              The owner states the outcome. The CEO turns it into a project with owners, acceptance criteria and the
-              checks that will judge the output. Nothing starts until the plan is approved.
-            </p>
-          </article>
-          <article className="entry">
-            <p className="entry-tag mono">governance</p>
-            <h3>Authority that exists outside the prompt</h3>
-            <p>
-              Roles, tools, spending limits and standing approvals are evaluated by the server before every dispatch and
-              every tool call. An employee cannot talk its way past them, and a widened boundary is written to the log.
-            </p>
-          </article>
-          <article className="entry">
-            <p className="entry-tag mono">presence</p>
-            <h3>A public surface nobody has to remember</h3>
-            <p>
-              A named employee owns this website: one reviewable improvement per pass, availability probed on a schedule,
-              and the last passing version left online when an attempt fails.
-            </p>
-          </article>
+          <div className="buttons">
+            <a className="cta" href="#products">
+              See what we run →
+            </a>
+            <a href="#contact">Start a conversation</a>
+          </div>
         </div>
-      </section>
-
-      <section className="chapter" id="method">
-        <header className="chapter-head">
-          <span className="chapter-no mono">02 — Method</span>
-          <h2>Four stages, no quiet handoffs</h2>
-          <p className="chapter-note">Each stage leaves a record, and the record is what the next stage reads.</p>
-        </header>
-        <ol className="process">
-          <li>
-            <span className="process-no mono">01</span>
-            <div>
-              <h3>Direction</h3>
-              <p>The goal and its constraints are stored as company knowledge before a single task exists.</p>
-            </div>
-          </li>
-          <li>
-            <span className="process-no mono">02</span>
-            <div>
-              <h3>Plan</h3>
-              <p>Owners, criteria, budgets and checks are proposed as one plan, and it waits for a signature.</p>
-            </div>
-          </li>
-          <li>
-            <span className="process-no mono">03</span>
-            <div>
-              <h3>Execution</h3>
-              <p>Employees work in their own machines on a leased queue. The checks inspect the produced files.</p>
-            </div>
-          </li>
-          <li>
-            <span className="process-no mono">04</span>
-            <div>
-              <h3>Review</h3>
-              <p>Someone who did not build it reviews the artifact. Failures return as bounded revisions; passes reach you.</p>
-            </div>
-          </li>
-        </ol>
-      </section>
-
-      <section className="chapter" id="guarantees">
-        <header className="chapter-head">
-          <span className="chapter-no mono">03 — Guarantees</span>
-          <h2>What the software refuses to do</h2>
-        </header>
-        <div className="split">
-          <ul className="rules">
-            <li>No &ldquo;done&rdquo; without a stored artifact and a passing independent review.</li>
-            <li>No external message, payment or deployment without a decision bound to that exact content.</li>
-            <li>No invented invoices — provider charges appear only when a provider reports one.</li>
-            <li>No silent widening of authority; every boundary change lands in the audit trail.</li>
-          </ul>
-          <aside className="note">
-            <p className="mono tiny">recorded, not asserted</p>
-            <p>
-              Every run keeps its lease, its inputs, its checks and its reviewer. If a claim cannot be traced to one of
-              those, it is not treated as true here either.
-            </p>
-            <p className="mono tiny">
-              <a href="about.html">Read the architecture</a>
-            </p>
-          </aside>
-        </div>
-      </section>
-
-      <section className="chapter" id="about">
-        <header className="chapter-head">
-          <span className="chapter-no mono">04 — About</span>
-          <h2>Small surface, stated limits</h2>
-        </header>
-        <p className="lede">
-          {facts.customer} is built by Innotel Labs as a single-owner company: one human, a roster of AI employees, and a
-          policy layer in front of every action. Sign-in, real payments and public deployment providers are named gaps
-          that return a blocked state rather than a simulated success.
-        </p>
-        <p className="lede">
-          The whole site is static files rendered from React components, served by the same application the employees
-          work in. No trackers, no third-party scripts, no cookies.
-        </p>
-        <div className="actions">
-          <a className="button quiet" href="about.html">
-            The runtime in detail
+        <aside className="box">
+          <small>At a glance</small>
+          <a href={ATHENIQ_URL}>
+            <b aria-hidden="true">↗</b>AthenIQ · Learning
           </a>
+          <span>ONYX · Storage</span>
+          <a href={CERULEAN_URL}>
+            <b aria-hidden="true">↗</b>Cerulean · DNS &amp; TLS
+          </a>
+        </aside>
+      </section>
+
+      <section id="work">
+        <small>What we build</small>
+        <h2>Three kinds of work, one standard.</h2>
+        <div className="grid">
+          {WORK_ITEMS.map((item) => (
+            <BoxCard key={item.name} {...item} />
+          ))}
         </div>
       </section>
 
-      <section className="closing">
-        <h2>Bring a job that has to be right.</h2>
-        <p className="lede">
-          Describe the outcome and the boundaries. You will get a plan with the checks attached before any work begins.
-        </p>
-        <a className="button" href="contact.html">
-          Start with a question
-        </a>
+      <section id="products">
+        <small>Products</small>
+        <h2>The systems we run.</h2>
+        <div className="grid">
+          {PRODUCT_ITEMS.map((item) => (
+            <BoxCard key={item.name} {...item} />
+          ))}
+        </div>
+      </section>
+
+      <section id="approach">
+        <small>How we work</small>
+        <h2>From first test to daily operations.</h2>
+        <div className="grid">
+          {APPROACH_ITEMS.map((item) => (
+            <BoxCard key={item.name} {...item} />
+          ))}
+        </div>
+      </section>
+
+      <section id="contact">
+        <div>
+          <small>Contact</small>
+          <h2>Bring us the hard part.</h2>
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </div>
+        <ContactList />
       </section>
     </Layout>
   );
@@ -273,102 +330,36 @@ function About({ facts }: { facts: PublicSiteFacts }) {
   return (
     <Layout
       facts={facts}
-      active="about"
-      title={`Architecture — ${facts.customer}`}
-      description="How the system runs work: leased workers, hash-bound approvals, company-scoped data, checked deliverables and the limits it states out loud."
+      page="about"
+      title={`About — ${BRAND}`}
+      description="How Innotel Labs tests AI against real work and operates the services behind its products."
     >
-      <section className="opening compact">
-        <p className="kicker mono">
-          <span className="kicker-mark" aria-hidden="true" />
-          About the architecture
-        </p>
-        <h1>Boring where it has to be.</h1>
-        <p className="lede">
-          SQLite in WAL mode, a separate worker process, and a policy layer every dispatch and tool call passes through.
-          The interesting part is what survives a restart.
+      <section className="page-intro">
+        <small>About</small>
+        <h1>Applied intelligence, built for real work.</h1>
+        <p>
+          Innotel Labs builds AI classrooms, tools for phone teams and the infrastructure that keeps them
+          running.
         </p>
       </section>
 
-      <section className="chapter">
-        <header className="chapter-head">
-          <span className="chapter-no mono">01 — Runtime</span>
-          <h2>Four decisions that carry the system</h2>
-        </header>
-        <div className="entries">
-          <article className="entry">
-            <p className="entry-tag mono">durability</p>
-            <h3>Leases, not hope</h3>
-            <p>
-              A run is claimed with a lease and renewed by a heartbeat. An interrupted run is recovered exactly once
-              instead of being resumed mid-flight or replayed twice.
-            </p>
-          </article>
-          <article className="entry">
-            <p className="entry-tag mono">authority</p>
-            <h3>Decided on the server</h3>
-            <p>
-              Company policy, the employee&apos;s authority, its allowed tools and your standing approvals are read before
-              the action, not after it.
-            </p>
-          </article>
-          <article className="entry">
-            <p className="entry-tag mono">approvals</p>
-            <h3>Bound to contents</h3>
-            <p>
-              An approval carries a SHA-256 of the proposed action. Change the target or the payload and the approval no
-              longer covers it.
-            </p>
-          </article>
-          <article className="entry">
-            <p className="entry-tag mono">machines</p>
-            <h3>A computer per employee</h3>
-            <p>
-              Each employee gets a persistent workspace and a command runner, guarded by default. Wider access is an
-              owner grant recorded with a reason.
-            </p>
-          </article>
+      <section id="services">
+        <small>Services</small>
+        <h2>Three kinds of work, one standard.</h2>
+        <div className="grid">
+          {WORK_ITEMS.map((item) => (
+            <BoxCard key={item.name} {...item} />
+          ))}
         </div>
       </section>
 
-      <section className="chapter">
-        <header className="chapter-head">
-          <span className="chapter-no mono">02 — Spending</span>
-          <h2>History, not a leash</h2>
-        </header>
-        <div className="split">
-          <p className="lede">
-            The budget is a yearly figure you set or remove. It is measured monthly and adjusted quarterly on
-            performance, and it never throttles work: there is no per-call ceiling, usage is recorded as it happens and
-            reported as analytics, and any task or goal that is set gets completed. Real money — paying an outside party
-            — is still your decision at any amount.
-          </p>
-          <aside className="note">
-            <p className="mono tiny">what is recorded</p>
-            <ul className="rules">
-              <li>Estimates reserved before dispatch</li>
-              <li>Token usage for every run</li>
-              <li>Provider-reported charges, when a provider reports them</li>
-              <li>Nothing invented to make a chart look full</li>
-            </ul>
-          </aside>
-        </div>
-      </section>
-
-      <section className="chapter">
-        <header className="chapter-head">
-          <span className="chapter-no mono">03 — Limits</span>
-          <h2>What is not built yet</h2>
-        </header>
-        <ul className="rules">
-          <li>One owner, one company; multi-tenant onboarding is not implemented.</li>
-          <li>Sign-in exists for the owner only; there is no team invitation flow.</li>
-          <li>A deployment provider is configured per installation, and an unconfigured one reports blocked.</li>
-          <li>Nothing in this site claims a customer, a certification or a price that does not exist.</li>
-        </ul>
-        <div className="actions">
-          <a className="button quiet" href="contact.html">
-            Ask a direct question
-          </a>
+      <section id="approach">
+        <small>How we work</small>
+        <h2>From first test to daily operations.</h2>
+        <div className="grid">
+          {APPROACH_ITEMS.map((item) => (
+            <BoxCard key={item.name} {...item} />
+          ))}
         </div>
       </section>
     </Layout>
@@ -379,52 +370,44 @@ function Contact({ facts }: { facts: PublicSiteFacts }) {
   return (
     <Layout
       facts={facts}
-      active="contact"
-      title={`Contact — ${facts.customer}`}
-      description={`Questions about ${facts.customer}: the operating model, the architecture, or running a job with AI staff.`}
+      page="contact"
+      title={`Contact — ${BRAND}`}
+      description="Contact Innotel Labs about AI classrooms, phone services, DNS and TLS management, or storage and identity operations."
     >
-      <section className="opening compact">
-        <p className="kicker mono">
-          <span className="kicker-mark" aria-hidden="true" />
-          Contact
-        </p>
-        <h1>Straight to the owner.</h1>
-        <p className="lede">
-          No trackers, no marketing automation, no inbox to disappear into. The form opens your own mail client; this
-          site has no backend and stores nothing.
-        </p>
-      </section>
-
-      <section className="chapter">
-        <div className="split">
-          <form className="contact-form" action={`mailto:${facts.contactEmail}`} method="post" encType="text/plain">
+      <section id="contact">
+        <div>
+          <small>Contact</small>
+          <h1>Bring us the hard part.</h1>
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </div>
+        <div className="box">
+          <form
+            className="contact-form"
+            action={`mailto:${CONTACT_EMAIL}`}
+            method="post"
+            encType="text/plain"
+          >
             <div className="field">
-              <label htmlFor="name">Your name</label>
-              <input id="name" name="name" type="text" autoComplete="name" required />
+              <label htmlFor="contact-name">Your name</label>
+              <input id="contact-name" name="name" type="text" autoComplete="name" required />
             </div>
             <div className="field">
-              <label htmlFor="email">Email</label>
-              <input id="email" name="email" type="email" autoComplete="email" required />
+              <label htmlFor="contact-email">Email</label>
+              <input id="contact-email" name="email" type="email" autoComplete="email" required />
             </div>
             <div className="field">
-              <label htmlFor="message">What would you like to know?</label>
-              <textarea id="message" name="message" rows={6} required />
+              <label htmlFor="contact-message">What would you like to know?</label>
+              <textarea id="contact-message" name="message" rows={6} required />
             </div>
             <button type="submit">Open in mail client</button>
           </form>
-          <aside className="note">
-            <p className="mono tiny">direct</p>
-            <p>
-              <a href={`mailto:${facts.contactEmail}`}>{facts.contactEmail}</a>
-            </p>
-            <p className="lede">
-              The site is maintained by the public site developer and reviewed by the owner. Static files only: no
-              cookies, no analytics, no third-party scripts.
-            </p>
-            <p className="mono tiny">response</p>
-            <p>A question about a job gets an answer with the plan, the checks and the boundaries attached.</p>
-          </aside>
         </div>
+      </section>
+
+      <section id="contact-details">
+        <small>Contact details</small>
+        <h2>Talk to the right team.</h2>
+        <ContactList />
       </section>
     </Layout>
   );
@@ -441,23 +424,24 @@ export function renderPublicSite(facts: PublicSiteFacts): Record<string, string>
     "about.html": document(<About facts={facts} />),
     "contact.html": document(<Contact facts={facts} />),
     "styles.css": publicStylesheet(facts),
-    "README.md": `# ${facts.customer} public site
+    "README.md": `# ${BRAND} public site
 
 Maintained by the public site developer from the \`Public site brief\` knowledge document.
 Served by the application at \`/site\` and checked on a recurring availability routine.
 
 ## Files
 
-- \`index.html\` — positioning, services, method, guarantees and about
-- \`about.html\` — runtime, spending model and stated limits
-- \`contact.html\` — enquiry form (mail client, no backend)
+- \`index.html\` — Innotel Labs home page with work, products, approach and contact
+- \`about.html\` — what we build and how we work
+- \`contact.html\` — contact details and enquiry form (mail client, no backend)
 - \`styles.css\` — one stylesheet, responsive, no external assets
 
 ## Source
 
 The pages are React components in \`src/lib/public-site/site.tsx\`, rendered to static
-HTML with \`renderToStaticMarkup\`. Nothing is hydrated in the browser, which keeps the
-site fast and a strict content-security policy workable.
+HTML with \`renderToStaticMarkup\`. Nothing is hydrated in the browser, so the site
+stays fast and keeps a strict content-security policy. The colour-mode switch and
+phone menu use native form controls and CSS only.
 `,
   };
 }
