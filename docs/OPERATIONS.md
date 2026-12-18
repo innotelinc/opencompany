@@ -434,6 +434,13 @@ its deliverable still has to pass the automated checks, and the standard indepen
 review task is created for it. The newest version that passed its checks is what
 `/site` serves; nothing is published anywhere else.
 
+The reviewed React source in `src/lib/public-site` is the single source of truth.
+Any public-site task renders those source files on the server; files a backend or
+model writes for the site are ignored. When the newest checked version already
+matches the source, a routine pass is recorded against that version without creating
+a duplicate. A drifted or failed version is replaced by a fresh checked source
+version, so the hourly pass cannot overwrite the reviewed site.
+
 Browser steps are optional: install Playwright and Chromium (`npm i -D playwright &&
 npx playwright install chromium`) and set `OPENCOMPANY_BROWSER_ENABLED=1`. Browsers
 launch inside the employee workspace only. The local install was verified by

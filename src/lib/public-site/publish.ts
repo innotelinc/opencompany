@@ -48,7 +48,7 @@ export function sourcePublicSiteFiles(): Map<string, string> {
   return new Map(Object.entries(renderPublicSite(SOURCE_SITE_FACTS)));
 }
 
-function sameFiles(left: Map<string, string>, right: Map<string, string>): boolean {
+export function sameFiles(left: Map<string, string>, right: Map<string, string>): boolean {
   if (left.size !== right.size) return false;
   for (const [name, contents] of left) {
     if (right.get(name) !== contents) return false;

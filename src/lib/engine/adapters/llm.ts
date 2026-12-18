@@ -9,6 +9,7 @@ import { browserAvailability, openBrowserSession } from "@/lib/computers/browser
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
 import { pickEntryFile, readArtifactFiles } from "@/lib/engine/artifacts";
+import { sourcePublicSiteFiles } from "@/lib/public-site/publish";
 import { isPublicSiteTask } from "@/lib/public-site/task";
 import type { DeliverableVersion } from "@/lib/domain/types";
 
@@ -296,7 +297,9 @@ function systemPrompt(input: AgentRunInput): string {
       : `Checks that will run against your artifact: ${(task.requiredChecks.length ? task.requiredChecks : ALL_CHECKS).join(", ")}.`,
     availabilityWatch
       ? ""
-      : "A task is complete only when the stored artifact passes these checks, so satisfy them literally: name the customer, use each required section as an exact heading in written deliverables, avoid placeholder text, and include a form on contact pages.",
+      : isPublicSiteTask(task.title)
+        ? "A task is complete only when the stored artifact passes these checks. For the company public site the server publishes the reviewed source in src/lib/public-site, so you do not write site files."
+        : "A task is complete only when the stored artifact passes these checks, so satisfy them literally: name the customer, use each required section as an exact heading in written deliverables, avoid placeholder text, and include a form on contact pages.",
     availabilityWatch
       ? ""
       : "Before calling finish, call run_checks and fix every failure it reports. If a check expects a landing-page headline, write index.html with an <h1> and the required sections; an explanatory report alone will not satisfy it.",
@@ -306,7 +309,7 @@ function systemPrompt(input: AgentRunInput): string {
           .join("; ")}. Every task needs explicit acceptance criteria. Keep it to the smallest plan that meets the goal. Assign each check only to the task that produces the artifact it inspects: HTML checks (files_exist, html_structure, balanced_tags, internal_links, stylesheet_present, accessibility_basics, customer_requirements_covered) belong on the website-build task, which must also require no_placeholder_text; research, review and operations report tasks should require files_exist and no_placeholder_text.`
       : "",
     isPublicSiteTask(task.title) && !availabilityWatch
-      ? `This is the company's OWN public site, served at /site. Build OPENco.'s site from the "Public site brief" knowledge; do not continue a customer site and ignore unrelated files already in your workspace. Name the deliverable exactly "OPENco. public site". finish merges the files you write onto the last passing site, so improving one page is enough; keep every relative href valid and do not invent pages that will not exist.`
+      ? `This is the company's OWN public site, served at /site. The reviewed source in src/lib/public-site is the single source of truth, and the server publishes its rendered files for this pass. Do not write or replace site files: any files you write are ignored. Summarize what you checked and call finish; the server records this pass against the reviewed source.`
       : "",
     input.task.kind === "review"
       ? "You are the independent reviewer. Do not fix the work yourself and do not write files. The delivered artifact is included below; judge it against the acceptance criteria. Do not call run_checks — it inspects your own empty workspace. Call finish with reviewVerdict and reviewFindings."
@@ -568,19 +571,18 @@ export class LlmBackend implements AgentBackend {
             continue;
           }
           const value = parsed.data;
-          const files: Record<string, string> = {};
-          for (const path of written) {
-            try {
-              files[path] = input.workspace.readFile(path);
-            } catch {
-              // Ignore files removed later in the run.
-            }
-          }
-          // An improvement pass may touch one page; carry the last passing site
-          // forward so untouched pages and their links stay valid.
-          if (isPublicSiteTask(input.task.title) && input.upstream) {
-            for (const [name, body] of readArtifactFiles(input.upstream.artifactPath)) {
-              if (!(name in files)) files[name] = body;
+          const publicSitePass =
+            isPublicSiteTask(input.task.title) && !isAvailabilityWatchPass(input.task.title);
+          const files: Record<string, string> = publicSitePass
+            ? Object.fromEntries(sourcePublicSiteFiles())
+            : {};
+          if (!publicSitePass) {
+            for (const path of written) {
+              try {
+                files[path] = input.workspace.readFile(path);
+              } catch {
+                // Ignore files removed later in the run.
+              }
             }
           }
           if (!value.blockedReason && input.task.requiredChecks.length > 0) {
@@ -653,18 +655,20 @@ export class LlmBackend implements AgentBackend {
             if (!input.employee.allowedTools.includes("files.read")) throw new Error("files.read is not granted.");
             // finish only saves files written during this run, so check exactly
             // that set. Checking the whole workspace would report PASS for files
-            // the server never receives.
+            // the server never receives. For the company public site the server
+            // always publishes the reviewed source, so check those files instead.
+            const publicSitePass =
+              isPublicSiteTask(input.task.title) && !isAvailabilityWatchPass(input.task.title);
             const files = new Map<string, string>();
-            for (const relative of written) {
-              try {
-                files.set(relative, input.workspace.readFile(relative));
-              } catch {
-                // Skip files that cannot be read as text.
-              }
-            }
-            if (isPublicSiteTask(input.task.title) && input.upstream) {
-              for (const [name, body] of readArtifactFiles(input.upstream.artifactPath)) {
-                if (!files.has(name)) files.set(name, body);
+            if (publicSitePass) {
+              for (const [name, body] of sourcePublicSiteFiles()) files.set(name, body);
+            } else {
+              for (const relative of written) {
+                try {
+                  files.set(relative, input.workspace.readFile(relative));
+                } catch {
+                  // Skip files that cannot be read as text.
+                }
               }
             }
             const results = isAvailabilityWatchPass(input.task.title) ? [] : runChecks(files, input.task.requiredChecks);
@@ -674,9 +678,11 @@ export class LlmBackend implements AgentBackend {
                   .map((result) => `${result.passed ? "PASS" : "FAIL"} ${result.id}: ${result.detail}`)
                   .join("\n") +
                 `\n\n${results.filter((result) => result.passed).length}/${results.length} checks passed.` +
-                (files.size === 0
-                  ? "\nNo files have been written this run yet; finish submits only files written during this run."
-                  : `\nThese ${files.size} file(s) are what finish will submit: ${[...files.keys()].join(", ")}.`);
+                (publicSitePass
+                  ? `\nThese ${files.size} file(s) are the reviewed source in src/lib/public-site; the server publishes them for this pass.`
+                  : files.size === 0
+                    ? "\nNo files have been written this run yet; finish submits only files written during this run."
+                    : `\nThese ${files.size} file(s) are what finish will submit: ${[...files.keys()].join(", ")}.`);
           } else if (name === "run_command") {
             if (!input.employee.allowedTools.includes("terminal.exec")) throw new Error("terminal.exec is not granted.");
             const result = await input.workspace.runCommand(

@@ -59,6 +59,7 @@ import { configureEmployeeBrowser } from "@/lib/computers/employee-browser";
 import { ComputerBusyError, EmployeeWorkspace } from "@/lib/computers/workspace";
 import { persistFiles, pickEntryFile, readArtifactFiles } from "@/lib/engine/artifacts";
 import { checkPublicSite } from "@/lib/public-site/uptime";
+import { sameFiles, sourcePublicSiteFiles } from "@/lib/public-site/publish";
 import { isPublicSiteTask } from "@/lib/public-site/task";
 import { ALL_CHECKS, checksPassed, runChecks } from "@/lib/engine/checks";
 import { DeterministicBackend } from "@/lib/engine/adapters/deterministic";
@@ -1121,13 +1122,15 @@ async function handleWork(input: {
     await recordAvailabilityWatch({ companyId, task, employee, outcome, run, result });
     return;
   }
-  if (!outcome.deliverable) {
+  // Public-site passes must update the one canonical site that /site serves,
+  // not a new model-named deliverable each hour. The reviewed React source in
+  // src/lib/public-site is the source of truth: server-rendered source files
+  // replace anything a backend produced, so a pass cannot overwrite them.
+  const isPublicSite = isPublicSiteTask(task.title);
+  if (!outcome.deliverable && !isPublicSite) {
     throw new Error("Work finished without a deliverable. An agent's claim of completion is not enough.");
   }
-  // Public-site passes must update the one canonical site that /site serves,
-  // not a new model-named deliverable each hour.
-  const isPublicSite = isPublicSiteTask(task.title);
-  const deliverableName = isPublicSite ? PUBLIC_SITE_DELIVERABLE_NAME : outcome.deliverable.name;
+  const deliverableName = isPublicSite ? PUBLIC_SITE_DELIVERABLE_NAME : outcome.deliverable!.name;
   let deliverable = isPublicSite
     ? getDeliverableByName(companyId, deliverableName)
     : getDeliverableForTask(companyId, task.id);
@@ -1141,21 +1144,36 @@ async function handleWork(input: {
     projectId: task.projectId,
     taskId: task.id,
     name: deliverableName,
-    kind: outcome.deliverable.kind,
+    kind: isPublicSite ? "website" : outcome.deliverable!.kind,
   });
 
-  const files = new Map(Object.entries(outcome.deliverable.files));
-  if (isPublicSite) {
-    // An improvement pass may touch one page; keep the last passing site as the
-    // base so untouched pages and their links survive.
-    const base = listDeliverableVersions(companyId, deliverable.id).find((version) => version.checksPassed);
-    if (base) {
-      for (const [name, body] of readArtifactFiles(base.artifactPath)) {
-        if (!files.has(name)) files.set(name, body);
-      }
+  const files = isPublicSite
+    ? sourcePublicSiteFiles()
+    : new Map(Object.entries(outcome.deliverable!.files));
+  if (files.size === 0) throw new Error("Deliverable contains no files.");
+
+  const checks = runChecks(files, [...(task.requiredChecks ?? []), ...(outcome.requiredChecks ?? [])]);
+  const passed = checksPassed(checks);
+
+  // A recurrent public-site pass with the same source as the newest checked
+  // version changes nothing: record the pass against that version instead of
+  // minting an identical version every hour. A different agent version or a
+  // failed latest is still replaced by a fresh checked source version below.
+  if (isPublicSite && isRoutinePass(task) && passed) {
+    const latest = latestDeliverableVersion(companyId, deliverable.id);
+    if (latest?.checksPassed && sameFiles(readArtifactFiles(latest.artifactPath), files)) {
+      recordRunEvent({
+        companyId,
+        runId: run.id,
+        taskId: task.id,
+        employeeId: employee.id,
+        type: "deliverable.reused",
+        message: `${deliverable.name} v${latest.version} already matches src/lib/public-site; no new version was created.`,
+      });
+      applyRoutinePass({ companyId, task, deliverable, version: latest.version, checks, result });
+      return;
     }
   }
-  if (files.size === 0) throw new Error("Deliverable contains no files.");
 
   const nextVersion = deliverable.currentVersion + 1;
   const persisted = persistFiles({
@@ -1164,11 +1182,9 @@ async function handleWork(input: {
     version: nextVersion,
     files,
   });
-  const checks = runChecks(files, [...(task.requiredChecks ?? []), ...(outcome.requiredChecks ?? [])]);
-  const passed = checksPassed(checks);
   const entryFile = isPublicSite
     ? "index.html"
-    : pickEntryFile(files.keys(), outcome.deliverable.entryFile);
+    : pickEntryFile(files.keys(), outcome.deliverable!.entryFile);
 
   addDeliverableVersion({
     companyId,
@@ -1176,7 +1192,9 @@ async function handleWork(input: {
     artifactPath: persisted.artifactPath,
     manifest: persisted.manifest,
     entryFile,
-    notes: outcome.deliverable.notes,
+    notes: isPublicSite
+      ? "Published from src/lib/public-site/site.tsx after passing deliverable checks."
+      : outcome.deliverable!.notes,
     checks,
     checksPassed: passed,
     createdByEmployeeId: employee.id,

@@ -10,6 +10,7 @@ import type {
   PlanProposal,
   ReviewVerdict,
 } from "@/lib/engine/types";
+import { isPublicSiteTask } from "@/lib/public-site/task";
 import { OpenMausClient, OpenMausError, type OpenMausBot, type OpenMausModelSelection } from "./client";
 
 /**
@@ -243,6 +244,16 @@ export class OpenMausBackend implements AgentBackend {
           lines.push(`\n#### ${name}`, String(body).slice(0, 6_000));
         }
       }
+      return lines.filter(Boolean).join("\n");
+    }
+
+    if (isPublicSiteTask(task.title) && !/availability watch/i.test(task.title)) {
+      lines.push(
+        "",
+        "## Public site source of truth",
+        "This is the company's own public site. Its reviewed source lives in src/lib/public-site, and the server publishes that source for this pass.",
+        "Do not write or replace site files: any files you write are ignored. Inspect the live site if useful, then reply with a short plain-text summary of what you checked.",
+      );
       return lines.filter(Boolean).join("\n");
     }
 

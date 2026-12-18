@@ -1,7 +1,7 @@
 import { describeError } from "@/lib/errors";
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS } from "@/lib/engine/checks";
-import { renderPublicSite } from "@/lib/public-site/site";
+import { sourcePublicSiteFiles } from "@/lib/public-site/publish";
 import { isPublicSiteTask } from "@/lib/public-site/task";
 import type { CheckResult } from "@/lib/domain/types";
 
@@ -396,26 +396,6 @@ Open \`index.html\` locally, or use the Preview panel in OPENco..
   };
 }
 
-/**
- * Generic marketing site for the company itself. Copy is intentionally factual:
- * it describes the operating model and makes no customer, pricing or security
- * claims that the company cannot support.
- */
-function publicSiteFiles(brief: BriefFacts): Record<string, string> {
-  // The company's own site is React-authored (src/lib/public-site/site.tsx) and
-  // rendered to static files. The reviewed Innotel Labs design owns its brand
-  // palette, so an older brief cannot repaint it on the next improvement pass.
-  return renderPublicSite({
-    ...brief,
-    customer: "Innotel Labs",
-    industry: "Applied AI, learning platforms and platform operations",
-    contactEmail: "hello@innotel.us",
-    primaryColor: "#5f3fe6",
-    accentColor: "#baaaff",
-    notes: "Reviewed Innotel Labs React homepage.",
-  });
-}
-
 export class DeterministicBackend implements AgentBackend {
   readonly id = "deterministic";
 
@@ -546,15 +526,17 @@ export class DeterministicBackend implements AgentBackend {
     // The company's own public face. A dedicated generator so the site describes
     // the company rather than reusing customer-service copy.
     if (input.task.kind === "work" && isPublicSiteTask(input.task.title) && !/availability watch/i.test(input.task.title)) {
-      const files = publicSiteFiles(facts);
+      // The reviewed React source is the only public-site source of truth. The
+      // orchestrator publishes these files; nothing a backend writes can replace it.
+      const files = Object.fromEntries(sourcePublicSiteFiles());
       for (const [name, body] of Object.entries(files)) input.workspace.writeFile(name, body);
       return {
-        summary: `Updated the company public site (${Object.keys(files).length} files) and ran ${ALL_CHECKS.length} available checks.`,
+        summary: `Checked the reviewed company public site source (${Object.keys(files).length} files) against ${ALL_CHECKS.length} checks.`,
         deliverable: {
           name: "OPENco. public site",
           kind: "website",
           entryFile: "index.html",
-          notes: "Static public site generated from the public site brief. Served at /site after checks pass; nothing is published externally.",
+          notes: "Published from src/lib/public-site/site.tsx after passing deliverable checks.",
           files,
         },
         requiredChecks: [
