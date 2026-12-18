@@ -89,7 +89,7 @@ A working instance is installed at **http://192.168.1.51:3000** on the Ubuntu
 | Item | Value |
 |---|---|
 | Code | `/opt/opencompany` (git checkout, auto-deploy timer polls `origin/main`) |
-| Runtime | Node.js 22.23.4 (official tarball in `/usr/local`), `build-essential` for the SQLite native build |
+| Runtime | Node.js 24 (official tarball in `/usr/local`), `build-essential` for the SQLite native build |
 | Services | `opencompany-web.service`, `opencompany-worker.service` (enabled, restart on failure) |
 | Unit files | `deploy/*.service` in this repository |
 | Data | `/opt/opencompany/.data` (SQLite WAL, workspaces, deliverables) |
@@ -161,6 +161,11 @@ OpenMausBot controls OPENco. through `POST /api/mcp` (Streamable HTTP MCP,
 environment. In OpenMausBot: **Plugins → MCP servers → Add server → Connect to a
 URL**, address `https://opencompany.innotel.site/api/mcp`, header `Authorization`
 `Bearer <token>`.
+
+The OpenMausBot source is pinned as the `bots/openmausbot/upstream` submodule
+(`git submodule update --init --depth 1 bots/openmausbot/upstream`). The app speaks
+its public harness API, so the bot server still runs the published image and this
+repo builds only the OpenCompany web and worker image.
 
 The `OpenMaus` employee is the root controller: authority `root`, all tools,
 `host_control` autonomy, unlimited standing approval and automatic plan approval.

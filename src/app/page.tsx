@@ -127,7 +127,11 @@ export default async function BoardroomPage() {
         </Panel>
       </div>
 
-      <Panel className="chat-panel" title="Command deck" hint={`${profile.assistantName} · persistent directions and replies`}>
+      <Panel
+        className="chat-panel"
+        title="Owner chat"
+        hint={`${profile.assistantName} · OpenMaus deck · CopilotKit at /assistant`}
+      >
         <ChatPanel
           initialCommands={deckCommands}
           assistantName={profile.assistantName}

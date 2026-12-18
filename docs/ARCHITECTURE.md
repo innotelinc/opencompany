@@ -12,6 +12,7 @@ Six projects were cloned and read at these pinned revisions (`git log -1`):
 | [OpenDots](https://github.com/CopilotKit/OpenDots) | `d4214aff10f0` | 2026-11-03 | MIT | Specialist “Dots”, document Spaces, per-Dot computers with browser/file/shell permissions, approval cards | Per-employee tool permissions, computer permissions, knowledge Spaces, approval-before-save pattern |
 | [Suparagent](https://github.com/Anil-matcha/suparagent) | `32dd0edbc1f0` | 2026-11-09 | Apache-2.0 | Team leads delegating to specialists, shared project folders, tasks, routines, engine adapters | Delegation depth and manager→report assignment, engine adapter boundary, task attempts |
 | [CopilotKit](https://github.com/CopilotKit/CopilotKit) | npm 1.85.0 | — | MIT | React chat + runtime + AG-UI protocol | `CopilotKit`, `CopilotChat`, `useCopilotAction`, `useCopilotReadable`, `OpenAIAdapter`, Next app-router endpoint |
+| [OpenMausBot](https://github.com/innotelinc/OpenMausBot) | `50d7f49d7881` | 2026-12-07 | Apache-2.0 | Local-first team-of-bots harness: bots, threads, turns, agent CLIs, MCP servers | Pinned git submodule `bots/openmausbot/upstream`; harness API client, employee backend, root controller, MCP control server and CopilotKit chat adapter |
 
 Source of truth: docs at [docs.copilotkit.ai](https://docs.copilotkit.ai) and each repository's README,
 `LICENSE`, `docs/approvals.md`, `docs/coworkers.md`, `docs/COMPUTERS.md`, and server source.

@@ -743,6 +743,35 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   display: flex;
   flex-direction: column;
 }
+.chat-mode-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(9, 13, 18, 0.45);
+}
+.chat-mode-tabs a.chip { text-decoration: none; }
+.chat-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.chat-wrap:has(.copilot-pane) {
+  display: flex;
+  flex-direction: column;
+}
+.copilot-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.copilot-pane > .copilotKitChat { flex: 1 1 0; min-height: 0; }
 .command-deck {
   display: flex;
   flex-direction: column;

@@ -5,7 +5,7 @@
   "license": "MIT",
   "description": "OpenCompany — an open-source AI company operating system where AI employees run authorized work and the human owner holds authority.",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "next dev -p 3000",

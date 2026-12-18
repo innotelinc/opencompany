@@ -21,7 +21,7 @@ Owner goal → CEO plan → owner approval → projects & tasks → manager assi
 
 ## Quick start
 
-Prerequisites: **Node.js 22+** (tested on 24), npm, and a terminal. No Docker,
+Prerequisites: **Node.js 24+**, npm, and a terminal. No Docker,
 model key, or cloud account is required for the default demo.
 
 ```bash
@@ -119,7 +119,10 @@ Licensing and upstream attribution: [docs/LICENSING.md](docs/LICENSING.md).
 OPENco. is built to run a company with AI employees. OpenMaus manages the bots and
 the root controller, CopilotKit gives the owner a chat surface and one-tap actions,
 and the server enforces authority, approvals, budgets and audits. The owner holds
-final authority and can pause the company at any time.
+final authority and can pause the company at any time. The dashboard has the
+persistent OpenMaus command deck, and the CopilotKit chat lives at `/assistant`
+(linked from the dashboard and sidebar). Its runtime routes through
+`/api/copilotkit` to the OpenMaus controller and the OpenCompany MCP tools.
 
 Current platform features:
 

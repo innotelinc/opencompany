@@ -34,6 +34,7 @@ default; if an operator installs it, its own Apache-2.0 license applies.
 | CopilotKit/OpenDots | `d4214aff10f0` | MIT | Per-agent tool/computer permissions, Spaces |
 | Anil-matcha/suparagent | `32dd0edbc1f0` | Apache-2.0 | Delegation, engine adapters, task attempts |
 | CopilotKit/CopilotKit | npm 1.85.0 | MIT | Chat, AG-UI interaction |
+| innotelinc/OpenMausBot | `50d7f49d7881` | Apache-2.0 | Pinned git submodule for the bot harness source; the app integrates through its public HTTP and MCP interfaces |
 
 Copies of the upstream repositories were cloned into `.upstream/` for inspection
 and are excluded from version control. They are not part of the distributed

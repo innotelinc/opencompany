@@ -11,12 +11,18 @@ upstream's, and the tenant runs the published image.
 
 | File | Why |
 |---|---|
+| `upstream/` | git submodule pinned to `innotelinc/OpenMausBot` (`main`), for source reference and updates |
 | `compose.yaml` | the socket-based tenant (server plus Caddy), kept for a compose deployment |
 | `Caddyfile` | the socket hop and trusted-proxy header, copied from upstream `deploy/local` |
 | `README.md` | how the live application is configured |
 
-Nothing builds here. The image is upstream's published release
-(`ghcr.io/milind-soni/openmausbot`).
+Nothing in this folder builds into the OpenCompany image. The bot server runs
+upstream's published release (`ghcr.io/milind-soni/openmausbot`). To fetch the
+pinned source:
+
+```sh
+git submodule update --init --depth 1 bots/openmausbot/upstream
+```
 
 ## How the live application runs
 
@@ -60,6 +66,15 @@ upstream in `docs/self-hosting.md`.
 
 `GET https://bot.innotel.site/api/health` answers `{"app":"openmausbot"}` without a
 session; that is also the container health check.
+
+## OpenCompany and CopilotKit
+
+OpenCompany runs employee work on these bots (`OPENCOMPANY_AGENT_BACKEND=openmaus`)
+and routes the owner's CopilotKit chat through this OpenMaus controller first.
+The adapter is `src/lib/engine/copilotkit-adapter.ts`; the OpenCompany console
+exposes it at `/assistant` (linked from the dashboard and sidebar). The controller
+uses the OpenCompany MCP tools below, so every change stays inside OpenCompany's
+approvals and audit trail.
 
 ## Controlling OPENco.
 

@@ -1,0 +1,4 @@
+[submodule "bots/openmausbot/upstream"]
+	path = bots/openmausbot/upstream
+	url = https://github.com/innotelinc/OpenMausBot.git
+	branch = main

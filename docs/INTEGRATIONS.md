@@ -196,10 +196,18 @@ the LAN; the container itself serves plain HTTP.
 OpenMaus root controller (Dean), which acts through the OpenCompany MCP tools
 and audit trail. When OpenMausBot is unavailable or Dean is busy, it falls back
 to OpenCompany's live gateway model selection (`provider.model` plus a live
-route recheck). Three actions are added in `src/components/ChatPanel.tsx`:
+route recheck).
+
+The dashboard `Owner chat` panel runs the persistent **OpenMaus deck** and links
+to **CopilotKit** at `/assistant` (also in the sidebar). `/assistant` mounts
+`CopilotKit` + `CopilotChat` in `src/components/CopilotKitChat.tsx` against
+`/api/copilotkit`, with one-tap actions for owner work:
 
 | Action | Calls |
 |---|---|
+| `submit_customer_brief` | `POST /api/brief` |
+| `decide_pending_request` | `POST /api/decisions/<id>` |
+| `stop_the_company` | `POST /api/company` |
 | `ask_openmaus_bot` | `POST /api/integrations/openmaus` |
 | `read_reply_aloud` | `POST /api/voice/tts` |
 | `open_bot_desktop` | `POST /api/computers/desktop` |
@@ -211,9 +219,16 @@ the one explicit owner-granted exception described above.
 
 ## Repository note
 
-`openmausbot-work/` is a checkout of `innotelinc/OpenMausBot`. This integration
-does **not** modify that checkout. It speaks its public harness API and its MCP
-server support, so pulling a newer OpenMausBot release does not require patching
-it. The couplings are the harness endpoints in
+`bots/openmausbot/upstream` is a git submodule pinned to
+`innotelinc/OpenMausBot`. Initialize it with:
+
+```bash
+git submodule update --init --depth 1 bots/openmausbot/upstream
+```
+
+This integration does **not** modify the OpenMausBot source. It speaks its public
+harness API and its MCP server support, so pulling a newer OpenMausBot release
+does not require patching it. The couplings are the harness endpoints in
 `src/lib/integrations/openmaus/client.ts` and the Streamable-HTTP MCP server in
-`src/lib/integrations/openmaus/mcp.ts`.
+`src/lib/integrations/openmaus/mcp.ts`. The deploy files for `bot.innotel.site`
+stay in `bots/openmausbot/`.
