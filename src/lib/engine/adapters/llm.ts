@@ -9,7 +9,6 @@ import { browserAvailability, openBrowserSession } from "@/lib/computers/browser
 import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/types";
 import { ALL_CHECKS, runChecks } from "@/lib/engine/checks";
 import { pickEntryFile, readArtifactFiles } from "@/lib/engine/artifacts";
-import { sourcePublicSiteFiles } from "@/lib/public-site/publish";
 import { isPublicSiteTask } from "@/lib/public-site/task";
 import type { DeliverableVersion } from "@/lib/domain/types";
 
@@ -573,9 +572,9 @@ export class LlmBackend implements AgentBackend {
           const value = parsed.data;
           const publicSitePass =
             isPublicSiteTask(input.task.title) && !isAvailabilityWatchPass(input.task.title);
-          const files: Record<string, string> = publicSitePass
-            ? Object.fromEntries(sourcePublicSiteFiles())
-            : {};
+          // The server renders and checks the reviewed public-site source, so a
+          // public-site pass only submits its summary; any files are ignored.
+          const files: Record<string, string> = {};
           if (!publicSitePass) {
             for (const path of written) {
               try {
@@ -585,7 +584,7 @@ export class LlmBackend implements AgentBackend {
               }
             }
           }
-          if (!value.blockedReason && input.task.requiredChecks.length > 0) {
+          if (!value.blockedReason && input.task.requiredChecks.length > 0 && !publicSitePass) {
             const results = runChecks(new Map(Object.entries(files)), input.task.requiredChecks);
             const failing = results.filter((result) => !result.passed);
             if (failing.length > 0) {
@@ -656,13 +655,14 @@ export class LlmBackend implements AgentBackend {
             // finish only saves files written during this run, so check exactly
             // that set. Checking the whole workspace would report PASS for files
             // the server never receives. For the company public site the server
-            // always publishes the reviewed source, so check those files instead.
+            // renders, checks and publishes the reviewed source itself.
             const publicSitePass =
               isPublicSiteTask(input.task.title) && !isAvailabilityWatchPass(input.task.title);
-            const files = new Map<string, string>();
             if (publicSitePass) {
-              for (const [name, body] of sourcePublicSiteFiles()) files.set(name, body);
+              output =
+                "This is the company's own public site. The server renders, checks and publishes the reviewed source in src/lib/public-site for this pass; no workspace files are needed. Call finish with your summary.";
             } else {
+              const files = new Map<string, string>();
               for (const relative of written) {
                 try {
                   files.set(relative, input.workspace.readFile(relative));
@@ -670,19 +670,17 @@ export class LlmBackend implements AgentBackend {
                   // Skip files that cannot be read as text.
                 }
               }
-            }
-            const results = isAvailabilityWatchPass(input.task.title) ? [] : runChecks(files, input.task.requiredChecks);
-            output = isAvailabilityWatchPass(input.task.title)
-              ? "This pass is an availability observation and produces no artifact, so it has no deliverable checks. Fetch the site, then call finish with your observation and no deliverableName."
-              : results
-                  .map((result) => `${result.passed ? "PASS" : "FAIL"} ${result.id}: ${result.detail}`)
-                  .join("\n") +
-                `\n\n${results.filter((result) => result.passed).length}/${results.length} checks passed.` +
-                (publicSitePass
-                  ? `\nThese ${files.size} file(s) are the reviewed source in src/lib/public-site; the server publishes them for this pass.`
-                  : files.size === 0
+              const results = isAvailabilityWatchPass(input.task.title) ? [] : runChecks(files, input.task.requiredChecks);
+              output = isAvailabilityWatchPass(input.task.title)
+                ? "This pass is an availability observation and produces no artifact, so it has no deliverable checks. Fetch the site, then call finish with your observation and no deliverableName."
+                : results
+                    .map((result) => `${result.passed ? "PASS" : "FAIL"} ${result.id}: ${result.detail}`)
+                    .join("\n") +
+                  `\n\n${results.filter((result) => result.passed).length}/${results.length} checks passed.` +
+                  (files.size === 0
                     ? "\nNo files have been written this run yet; finish submits only files written during this run."
                     : `\nThese ${files.size} file(s) are what finish will submit: ${[...files.keys()].join(", ")}.`);
+            }
           } else if (name === "run_command") {
             if (!input.employee.allowedTools.includes("terminal.exec")) throw new Error("terminal.exec is not granted.");
             const result = await input.workspace.runCommand(
