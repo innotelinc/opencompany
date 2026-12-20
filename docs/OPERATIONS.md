@@ -227,8 +227,10 @@ without a session, because monitors, clients and the public site need them.
 
 ## Off-site backups
 
-Set these variables to turn on scheduled off-site backups. The container
-entrypoint starts `scripts/backup-scheduler.ts` beside the web app and worker
+Set these variables to turn on scheduled off-site backups. Use ONYX as
+the off-site store: its S3-compatible endpoint is
+`https://storage.onyx.innotel.us`. The container entrypoint starts
+`scripts/backup-scheduler.ts` beside the web app and worker
 when the endpoint or bucket is set. Each cycle creates a local SQLite backup,
 uploads it to the S3-compatible bucket, downloads that uploaded copy into a
 temporary folder, runs the restore path against a temporary database, reads
@@ -238,7 +240,7 @@ The last attempt and success details live in `.data/backups/offsite-state.json`.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `OPENCOMPANY_BACKUP_S3_ENDPOINT` | — | S3-compatible endpoint URL; set with bucket and keys to turn the feature on |
+| `OPENCOMPANY_BACKUP_S3_ENDPOINT` | — | S3-compatible endpoint URL; set with bucket and keys to turn the feature on. ONYX's endpoint is `https://storage.onyx.innotel.us` |
 | `OPENCOMPANY_BACKUP_S3_BUCKET` | — | Bucket that stores the backups |
 | `OPENCOMPANY_BACKUP_S3_REGION` | `us-east-1` | Signing region; the provider's value |
 | `OPENCOMPANY_BACKUP_S3_ACCESS_KEY_ID` / `OPENCOMPANY_BACKUP_S3_SECRET_ACCESS_KEY` | — | Server-side credentials only |

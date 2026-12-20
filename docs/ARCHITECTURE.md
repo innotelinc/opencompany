@@ -205,9 +205,9 @@ executor re-validates the hash. A material change invalidates the approval.
 
 - Database backups use SQLite's online backup API (`npm run db:backup`, keeping
   the newest 14 by default); restore checks the file and writes a safety copy of
-  the current database before swapping it. With the S3 settings set, the
-  container entrypoint starts a scheduler that uploads each backup to an
-  S3-compatible bucket, downloads the uploaded copy, restores it into a
+  the current database before swapping it. With the S3 settings set to ONYX
+  (https://storage.onyx.innotel.us), the container entrypoint starts a scheduler
+  that uploads each backup, downloads the uploaded copy, restores it into a
   temporary database as a restore test, and prunes old remote copies.
 - Owner-assigned tasks carry a queue priority (1–100, lower first) and an optional
   due date. Ready tasks are claimed by priority, then nearest due date, then age.
