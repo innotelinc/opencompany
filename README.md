@@ -139,6 +139,7 @@ Current platform features:
 - **Company search**: one search box at `/search` (and `GET /api/search?q=`) across tasks, goals, projects, deliverables, knowledge, decisions, people and the audit trail.
 - **Task priority and due dates**: assign a task with priority (1 runs first, 100 last) and an optional due date; the worker queue follows priority, then the nearest due date.
 - **Database backups**: `npm run db:backup` copies the live SQLite database safely and keeps recent backups; `npm run db:restore` restores one with a confirmation flag and a safety copy of the current database.
+- **Scheduled off-site backups**: when the S3 backup variables are set, the container scheduler uploads each backup to an S3-compatible bucket, downloads the uploaded copy and runs a restore test, then prunes old remote backups.
 
 ## Commands
 
@@ -149,6 +150,7 @@ Current platform features:
 | `npm run dev:all` | Both, for development |
 | `npm run db:seed` | Create the demo company if missing |
 | `npm run db:backup` | Copy the live database into `.data/backups` and prune old backups (`--keep N`, default 14) |
+| `npm run db:backup:offsite` | Run one off-site backup cycle now: upload, restore test, remote retention cleanup |
 | `npm run db:restore` | Restore a backup (`--file <path> --confirm`); stop the app and worker first |
 | `npm run db:reset` | Clear company data and reseed |
 | `npm run db:migrate` | Apply SQL migrations |
@@ -231,7 +233,7 @@ cd /opt/opencompany
 npm run deploy          # fetch origin/main, reset, build, restart, health check
 ```
 
-`scripts/deploy.sh` hard-resets the working tree to `origin/main`, installs dependencies only when `package.json` or `package-lock.json` moved, builds, restarts the web and worker services, then verifies `/api/health`. A failed build stops before the restart, so the previous build keeps serving.
+`scripts/deploy.sh` hard-resets the working tree to `origin/main`, installs dependencies only when `package.json` or `package-lock.json` moved, builds, restarts the web and worker services, then verifies `/api/health`. A failed build stops before the restart, so the previous build keeps serving. The image workflow also runs a post-deploy smoke check against the public `/api/health` and fails when it does not return HTTP 200 with `ok: true`.
 
 On the production host, `bash deploy/install-auto-deploy.sh` (once, as root) makes pushes deploy themselves: a systemd timer checks `origin/main` every minute and runs the same script when it has moved, because the host has no inbound access for a webhook. A push is live within about a minute, and `journalctl -u opencompany-autodeploy` shows what happened. The timer deploys this host only: the site and console are served by the box itself, and a second copy of the app elsewhere would carry its own database, compete for the same public domain, and need a build this repository no longer asks for.
 

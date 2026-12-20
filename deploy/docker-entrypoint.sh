@@ -23,5 +23,10 @@ fi
 # Sync /site from src/lib/public-site before the worker or web can serve.
 npm run site:publish -- --optional
 
+# Scheduled off-site backups and restore test when the S3 settings are present.
+if [ -n "${OPENCOMPANY_BACKUP_S3_ENDPOINT:-}" ] || [ -n "${OPENCOMPANY_BACKUP_S3_BUCKET:-}" ]; then
+  npx tsx scripts/backup-scheduler.ts &
+fi
+
 npm run worker &
 exec npm start

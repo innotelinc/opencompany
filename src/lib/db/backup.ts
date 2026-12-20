@@ -77,7 +77,7 @@ export function pruneBackups(keep: number, dir = backupDir()): string[] {
  */
 export function restoreBackup(
   file: string,
-  options: { confirm?: boolean } = {},
+  options: { confirm?: boolean; targetDbPath?: string } = {},
 ): { restored: string; safetyCopy: string | null } {
   if (!options.confirm) {
     throw new Error("Restoring replaces the current database. Stop the web app and worker, then pass --confirm.");
@@ -100,17 +100,20 @@ export function restoreBackup(
   }
 
   const config = getConfig();
-  closeDb();
+  const target = path.resolve(options.targetDbPath ?? config.dbPath);
+  // Only the live database needs the shared connection closed; a restore test
+  // writes into a temporary file beside it.
+  if (target === path.resolve(config.dbPath)) closeDb();
   let safetyCopy: string | null = null;
-  if (fs.existsSync(config.dbPath)) {
-    safetyCopy = `${config.dbPath}.pre-restore-${timestamp()}.bak`;
-    fs.copyFileSync(config.dbPath, safetyCopy);
+  if (fs.existsSync(target)) {
+    safetyCopy = `${target}.pre-restore-${timestamp()}.bak`;
+    fs.copyFileSync(target, safetyCopy);
   }
   for (const suffix of ["-wal", "-shm"]) {
-    const sidecar = `${config.dbPath}${suffix}`;
+    const sidecar = `${target}${suffix}`;
     if (fs.existsSync(sidecar)) fs.rmSync(sidecar, { force: true });
   }
-  fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
-  fs.copyFileSync(source, config.dbPath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(source, target);
   return { restored: source, safetyCopy };
 }

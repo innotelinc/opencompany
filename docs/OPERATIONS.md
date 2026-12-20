@@ -225,6 +225,39 @@ account's address is answered 429 until the window passes.
 phone-alert files (`/manifest.webmanifest`, `/sw.js`, `/icon.svg`) stay reachable
 without a session, because monitors, clients and the public site need them.
 
+## Off-site backups
+
+Set these variables to turn on scheduled off-site backups. The container
+entrypoint starts `scripts/backup-scheduler.ts` beside the web app and worker
+when the endpoint or bucket is set. Each cycle creates a local SQLite backup,
+uploads it to the S3-compatible bucket, downloads that uploaded copy into a
+temporary folder, runs the restore path against a temporary database, reads
+the `companies` table, and prunes old remote backups. A failed upload or
+restore test is logged and retried after `OPENCOMPANY_BACKUP_RETRY_MINUTES`.
+The last attempt and success details live in `.data/backups/offsite-state.json`.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `OPENCOMPANY_BACKUP_S3_ENDPOINT` | — | S3-compatible endpoint URL; set with bucket and keys to turn the feature on |
+| `OPENCOMPANY_BACKUP_S3_BUCKET` | — | Bucket that stores the backups |
+| `OPENCOMPANY_BACKUP_S3_REGION` | `us-east-1` | Signing region; the provider's value |
+| `OPENCOMPANY_BACKUP_S3_ACCESS_KEY_ID` / `OPENCOMPANY_BACKUP_S3_SECRET_ACCESS_KEY` | — | Server-side credentials only |
+| `OPENCOMPANY_BACKUP_S3_PREFIX` | `opencompany/` | Key prefix inside the bucket |
+| `OPENCOMPANY_BACKUP_S3_PATH_STYLE` | `1` | `1` uses path-style URLs; `0` uses virtual-host bucket URLs |
+| `OPENCOMPANY_BACKUP_S3_KEEP` | 30 | How many remote backups stay |
+| `OPENCOMPANY_BACKUP_SCHEDULE_HOURS` | 24 | Hours between successful cycles |
+| `OPENCOMPANY_BACKUP_RETRY_MINUTES` | 15 | Wait after a failed cycle |
+| `OPENCOMPANY_BACKUP_KEEP` | 14 | Local backups kept in `.data/backups` |
+
+The Coolify image entrypoint starts the scheduler automatically. On a bare-metal
+or Compose install, run `npx tsx scripts/backup-scheduler.ts` as a service, or
+schedule `npm run db:backup:offsite` with cron. Run one cycle by hand with
+`npm run db:backup:offsite`. The backup contains the SQLite database only;
+workspace artifacts stay on the host. To restore an
+off-site copy: download the newest `.db` from the bucket, stop the web app and
+worker, run `npm run db:restore -- --file <downloaded.db> --confirm`, then start
+them again.
+
 ## Recovery and incidents
 
 - **Backups**: `npm run db:backup` writes a consistent copy into
@@ -232,7 +265,8 @@ without a session, because monitors, clients and the public site need them.
   newest 14 (`--keep N` or `OPENCOMPANY_BACKUP_KEEP` changes that). Restore with
   `npm run db:restore -- --file <backup.db> --confirm` after stopping the web
   app and worker; the script checks the file first and saves the current
-  database beside it as `.pre-restore-<stamp>.bak`.
+  database beside it as `.pre-restore-<stamp>.bak`. The scheduled off-site
+  copy and restore test are in “Off-site backups” above.
 - **Interrupted work**: leave the worker running; expired leases are recovered on
   the next tick, marked `interrupted`, and retried within the task's attempt
   budget. Nothing resumes mid-flight.
@@ -586,7 +620,11 @@ the same two fields, `docker_registry_image_name` and `docker_registry_image_tag
 include the image pack, so the panel is the reliable way to switch. Because Coolify's
 manual GitHub webhook excludes Docker-image applications, the image workflow calls
 `POST /api/v1/deploy` on Coolify after pushing the image, using the
-`COOLIFY_TOKEN` repository secret, and waits for the deployment to finish.
+`COOLIFY_TOKEN` repository secret, and waits for the deployment to finish. After
+that it requests `https://opencompany.innotel.site/api/health` up to 12 times
+(10 seconds apart) and fails the workflow unless the answer is HTTP 200 with
+`ok: true`; set the repository variable `PUBLIC_HEALTH_URL` to check another
+address.
 
 Because the deployment record lives on the Coolify host, a deployment from here is
 confirmed by its effect: the `workerId` in `/api/health` names the running container

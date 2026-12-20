@@ -117,6 +117,23 @@ export function getConfig() {
       emailAfterSeconds: num(process.env.OPENCOMPANY_APPROVAL_EMAIL_AFTER_SECONDS, 120),
       linkTtlHours: num(process.env.OPENCOMPANY_APPROVAL_LINK_TTL_HOURS, 72),
     },
+    // Database backups. Local retention is used by db:backup; the S3 settings
+    // turn on the scheduled off-site copy and restore test in the container.
+    backup: {
+      keep: num(process.env.OPENCOMPANY_BACKUP_KEEP, 14),
+      scheduleHours: num(process.env.OPENCOMPANY_BACKUP_SCHEDULE_HOURS, 24),
+      retryMinutes: num(process.env.OPENCOMPANY_BACKUP_RETRY_MINUTES, 15),
+      s3: {
+        endpoint: process.env.OPENCOMPANY_BACKUP_S3_ENDPOINT?.trim() ?? "",
+        bucket: process.env.OPENCOMPANY_BACKUP_S3_BUCKET?.trim() ?? "",
+        region: process.env.OPENCOMPANY_BACKUP_S3_REGION?.trim() || "us-east-1",
+        accessKeyId: process.env.OPENCOMPANY_BACKUP_S3_ACCESS_KEY_ID?.trim() ?? "",
+        secretAccessKey: process.env.OPENCOMPANY_BACKUP_S3_SECRET_ACCESS_KEY?.trim() ?? "",
+        prefix: process.env.OPENCOMPANY_BACKUP_S3_PREFIX?.trim() || "opencompany/",
+        pathStyle: bool(process.env.OPENCOMPANY_BACKUP_S3_PATH_STYLE, true),
+        keep: num(process.env.OPENCOMPANY_BACKUP_S3_KEEP, 30),
+      },
+    },
     limits: {
       // The budget is yearly. It is measured monthly and adjusted quarterly on
       // performance; the older monthly variable is read as a yearly figure only

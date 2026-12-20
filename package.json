@@ -19,6 +19,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:backup": "tsx scripts/backup-db.ts",
+    "db:backup:offsite": "tsx scripts/backup-offsite.ts",
     "db:restore": "tsx scripts/restore-db.ts",
     "db:rebrand": "tsx scripts/rebrand.ts",
     "db:browsers": "tsx scripts/configure-browsers.ts",
