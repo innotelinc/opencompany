@@ -18,6 +18,9 @@ const nextConfig = {
     };
     return config;
   },
+  // `next dev` uses Turbopack by default in Next.js 16. An explicit empty
+  // config lets dev run without the webpack-only build check above.
+  turbopack: {},
 };
 
 export default nextConfig;
