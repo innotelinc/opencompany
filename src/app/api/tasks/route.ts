@@ -29,10 +29,29 @@ export async function POST(request: Request) {
       acceptanceCriteria?: string;
       employeeId?: string;
       projectId?: string | null;
+      priority?: number | string;
+      dueAt?: string | null;
     }>(request);
 
     if (!body.title?.trim()) return fail("A task title is required.");
     if (!body.employeeId) return fail("Choose the employee who owns this task.");
+
+    let priority: number | undefined;
+    if (body.priority !== undefined && body.priority !== null && String(body.priority).trim() !== "") {
+      priority = Number(body.priority);
+      if (!Number.isInteger(priority) || priority < 1 || priority > 100) {
+        return fail("Priority must be a whole number between 1 and 100 (lower runs first).");
+      }
+    }
+    let dueAt: string | null = null;
+    if (body.dueAt !== undefined && body.dueAt !== null && String(body.dueAt).trim() !== "") {
+      const raw = String(body.dueAt).trim();
+      const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59.000Z` : raw;
+      if (!Number.isFinite(Date.parse(normalized))) {
+        return fail("Due date must be a valid date, for example 2026-12-31.");
+      }
+      dueAt = new Date(Date.parse(normalized)).toISOString();
+    }
 
     const taskId = createAdHocTask({
       companyId: session.company.id,
@@ -42,6 +61,8 @@ export async function POST(request: Request) {
       acceptanceCriteria: body.acceptanceCriteria?.trim() || "The requested work is delivered and passes its checks.",
       employeeId: body.employeeId,
       projectId: body.projectId ?? null,
+      priority,
+      dueAt,
     });
 
     return ok({ taskId });

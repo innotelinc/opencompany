@@ -600,6 +600,7 @@ export function createTask(input: {
   maxAttempts?: number;
   maxReviewRounds?: number;
   priority?: number;
+  dueAt?: string | null;
   dependencies?: string[];
   status?: string;
   blockedReason?: string | null;
@@ -621,9 +622,9 @@ export function createTask(input: {
     db.prepare(
       `INSERT INTO tasks (id, company_id, project_id, parent_task_id, review_of_task_id, title,
         description, kind, acceptance_criteria, required_checks, status, assignee_id, created_by_id,
-        delegation_depth, max_attempts, max_review_rounds, priority, idempotency_key, created_at, updated_at,
+        delegation_depth, max_attempts, max_review_rounds, priority, due_at, idempotency_key, created_at, updated_at,
         blocked_reason)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       id,
       input.companyId,
@@ -642,6 +643,7 @@ export function createTask(input: {
       input.maxAttempts ?? 2,
       input.maxReviewRounds ?? 2,
       input.priority ?? 50,
+      input.dueAt ?? null,
       input.idempotencyKey ?? null,
       now,
       now,
@@ -729,7 +731,10 @@ export function listReadyTasks(companyId: string): Task[] {
            JOIN tasks dt ON dt.id = d.depends_on_task_id
            WHERE d.task_id = t.id AND dt.status NOT IN ('completed','awaiting_review')
          )
-       ORDER BY t.priority ASC, t.created_at ASC`,
+       ORDER BY t.priority ASC,
+         CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END ASC,
+         t.due_at ASC,
+         t.created_at ASC`,
     )
     .all(companyId)
     .map(mapTask);

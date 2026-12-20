@@ -271,6 +271,8 @@ export function TaskForm({
     acceptanceCriteria: "The work is delivered and passes its automated checks.",
     employeeId: defaultEmployeeId ?? employees[0]?.id ?? "",
     projectId: "",
+    priority: "50",
+    dueAt: "",
   });
 
   async function submit() {
@@ -282,6 +284,8 @@ export function TaskForm({
       acceptanceCriteria: form.acceptanceCriteria,
       employeeId: form.employeeId,
       projectId: form.projectId || null,
+      priority: Number(form.priority),
+      dueAt: form.dueAt || null,
     });
     setBusy(false);
     if (!result.ok) {
@@ -365,6 +369,27 @@ export function TaskForm({
               </option>
             ))}
           </select>
+        </div>
+        <div className="field">
+          <label htmlFor="task-priority">Priority (1 runs first, 100 last)</label>
+          <input
+            id="task-priority"
+            type="number"
+            min={1}
+            max={100}
+            step={1}
+            value={form.priority}
+            onChange={(event) => setForm({ ...form, priority: event.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="task-due">Due date (optional)</label>
+          <input
+            id="task-due"
+            type="date"
+            value={form.dueAt}
+            onChange={(event) => setForm({ ...form, dueAt: event.target.value })}
+          />
         </div>
       </div>
       <button className="btn primary" type="button" onClick={submit} disabled={busy || !form.title.trim()}>

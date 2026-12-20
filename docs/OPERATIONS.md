@@ -33,6 +33,7 @@ Copy `.env.example` to `.env`. Secrets belong in the server environment only.
 | `OPENCOMPANY_RUN_TIMEOUT_SECONDS` | 600 | Wall clock per run |
 | `OPENCOMPANY_RUN_LEASE_SECONDS` | 120 | Worker lease |
 | `OPENCOMPANY_BROWSER_ENABLED` | 0 | Requires Playwright + Chromium |
+| `OPENCOMPANY_BACKUP_KEEP` | 14 | How many database backups `npm run db:backup` keeps |
 | `OPENCO_PUBLIC_URL` | `https://opencompany.innotel.site` | Address the browser uses; redirects use it because the request arrives from the proxy as an internal host |
 | `AUTHENTIK_ISSUER_URL` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` | `https://auth.innotel.us/application/o/openco/` / `openco` / — | Set all three to sign in through Authentik at auth.innotel.us; the console's own password then answers 403 |
 | `OPENCO_SSO_ALLOWED_EMAILS` | owner, `admin@innotel.us`, `dhunter@innotel.us` | Comma-separated identities Authentik may present beyond the owner member's own address; `*` accepts any Authentik-verified identity |
@@ -226,6 +227,12 @@ without a session, because monitors, clients and the public site need them.
 
 ## Recovery and incidents
 
+- **Backups**: `npm run db:backup` writes a consistent copy into
+  `.data/backups/opencompany-<timestamp>.db` while the app runs and keeps the
+  newest 14 (`--keep N` or `OPENCOMPANY_BACKUP_KEEP` changes that). Restore with
+  `npm run db:restore -- --file <backup.db> --confirm` after stopping the web
+  app and worker; the script checks the file first and saves the current
+  database beside it as `.pre-restore-<stamp>.bak`.
 - **Interrupted work**: leave the worker running; expired leases are recovered on
   the next tick, marked `interrupted`, and retried within the task's attempt
   budget. Nothing resumes mid-flight.
@@ -339,8 +346,8 @@ which reads the `oc_session` token, resolves it to a human member and company in
 database, and filters every query by that company id — never by a header or body.
 Without a live session the call throws and the route answers 401; pages redirect to
 `/signin`. State-changing requests from another origin are refused with 403 by the
-middleware, so the cookie alone is not enough to drive the API from a third-party
-page. The only routes reachable signed out are `/api/health` and `/api/public-site/health` (plus `/site`, `/share/<token>` and the sign-in endpoints).
+proxy (`src/proxy.ts`), so the cookie alone is not enough to drive the API from a
+third-party page. The only routes reachable signed out are `/api/health` and `/api/public-site/health` (plus `/site`, `/share/<token>` and the sign-in endpoints).
 
 ### Reading
 
@@ -370,7 +377,7 @@ page. The only routes reachable signed out are `/api/health` and `/api/public-si
 | `POST /api/public-site/active` | `versionId` pins a public-site version that passed its checks (safe rollback); `{"action":"latest"}` clears the pin and serves the newest passing version again. |
 | `GET /api/digest` | Preview the daily owner digest built from recorded tasks, decisions, spend and team state. |
 | `POST /api/digest` | `{"action":"send"}` emails the digest to the owner through the configured SMTP relay. |
-| `POST /api/tasks` | `title`, `employeeId`; optional `description`, `acceptanceCriteria`, `projectId` — work assigned by hand. |
+| `POST /api/tasks` | `title`, `employeeId`; optional `description`, `acceptanceCriteria`, `projectId`, `priority` (whole number 1–100; lower runs first, default 50), `dueAt` (date `YYYY-MM-DD` or ISO timestamp) — work assigned by hand. The worker queue orders by priority, then the nearest due date, then oldest. |
 | `POST /api/tasks/<id>` | `action`: `cancel`, `retry`, or `reassign` with `employeeId`. |
 | `POST /api/goals` | `title`, optional `description`, `budgetCents`. `PATCH /api/goals/<id>` accepts `title`, `description`, `budgetCents`, `status`; `DELETE /api/goals/<id>` removes it. |
 | `POST /api/knowledge` | `action`: `edit` or `delete` with `id`; otherwise a create with `title`, `body`, `accessScope` (`company`, `department`, `private`), `departmentId`, `ownerEmployeeId`. |

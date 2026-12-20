@@ -137,6 +137,8 @@ Current platform features:
 - **Routine controls**: pause, resume, run now, or delete any recurring duty from Administration; every change is written to the audit trail and past passes stay.
 - **Audit trail export**: download the company's activity trail as CSV or JSON, with date range, exact type and type prefix filters. CSV cells that look like spreadsheet formulas are neutralised.
 - **Company search**: one search box at `/search` (and `GET /api/search?q=`) across tasks, goals, projects, deliverables, knowledge, decisions, people and the audit trail.
+- **Task priority and due dates**: assign a task with priority (1 runs first, 100 last) and an optional due date; the worker queue follows priority, then the nearest due date.
+- **Database backups**: `npm run db:backup` copies the live SQLite database safely and keeps recent backups; `npm run db:restore` restores one with a confirmation flag and a safety copy of the current database.
 
 ## Commands
 
@@ -146,6 +148,8 @@ Current platform features:
 | `npm run worker` | Durable worker loop (leave running) |
 | `npm run dev:all` | Both, for development |
 | `npm run db:seed` | Create the demo company if missing |
+| `npm run db:backup` | Copy the live database into `.data/backups` and prune old backups (`--keep N`, default 14) |
+| `npm run db:restore` | Restore a backup (`--file <path> --confirm`); stop the app and worker first |
 | `npm run db:reset` | Clear company data and reseed |
 | `npm run db:migrate` | Apply SQL migrations |
 | `npm run demo` | Deterministic end-to-end slice |

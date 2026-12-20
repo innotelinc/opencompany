@@ -55,7 +55,8 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                     <td>
                       <div>{task.title}</div>
                       <div className="tiny faint">
-                        {task.kind} · depth {task.delegationDepth} · attempts {task.attemptCount}/{task.maxAttempts}
+                        {task.kind} · priority {task.priority} · depth {task.delegationDepth} · attempts {task.attemptCount}/{task.maxAttempts}
+                        {task.dueAt ? ` · due ${task.dueAt.slice(0, 10)}` : ""}
                         {dependencies.length ? ` · depends on ${dependencies.length}` : ""}
                       </div>
                       {task.blockedReason ? <div className="tiny" style={{ color: "var(--danger)" }}>{task.blockedReason}</div> : null}

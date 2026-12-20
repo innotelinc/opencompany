@@ -63,33 +63,61 @@ jobs:
             exit 1
           fi
 
-          response=$(curl --fail-with-body --silent --show-error \
+          # Gateway 502/503/504 answers and timeouts happen while the deployment
+          # host is busy or restarting. Retry instead of failing on the first
+          # transient error; asking for the same deployment twice is harmless.
+          fetch_coolify() {
+            local label="$1"
+            shift
+            local attempt code
+            for attempt in $(seq 1 8); do
+              rm -f /tmp/oc-coolify-response.json
+              code=$(curl --silent --show-error --max-time 75 --output /tmp/oc-coolify-response.json --write-out '%{http_code}' "$@" || true)
+              if [ -n "$code" ] && [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+                cat /tmp/oc-coolify-response.json
+                return 0
+              fi
+              echo "$label returned HTTP ${code:-none} (attempt $attempt/8); retrying in 15s"
+              sleep 15
+            done
+            echo "::error::$label failed after retries (HTTP ${code:-none})."
+            if [ -s /tmp/oc-coolify-response.json ]; then cat /tmp/oc-coolify-response.json; fi
+            return 1
+          }
+
+          response=$(fetch_coolify "Coolify deploy request" \
             --request POST \
             --header "Authorization: Bearer $COOLIFY_TOKEN" \
             --header "Accept: application/json" \
             --header "Content-Type: application/json" \
             --data '{}' \
-            "https://deploy.innotel.us/api/v1/deploy?uuid=xhcfqbmdjqirmk04fe8bx2xk&force=false")
+            "https://deploy.innotel.us/api/v1/deploy?uuid=xhcfqbmdjqirmk04fe8bx2xk&force=false") || exit 1
           echo "$response"
-          deployment=$(printf '%s' "$response" | jq -r '.deployments[0].deployment_uuid // empty')
+          deployment=$(printf '%s' "$response" | jq -r '.deployments[0].deployment_uuid // empty' 2>/dev/null || true)
           if [ -z "$deployment" ]; then
             echo "::error::Coolify did not return a deployment id."
             exit 1
           fi
 
           for attempt in $(seq 1 120); do
-            status=$(curl --fail-with-body --silent --show-error \
+            rm -f /tmp/oc-coolify-response.json
+            code=$(curl --silent --show-error --max-time 45 --output /tmp/oc-coolify-response.json --write-out '%{http_code}' \
               --header "Authorization: Bearer $COOLIFY_TOKEN" \
               --header "Accept: application/json" \
-              "https://deploy.innotel.us/api/v1/deployments/$deployment" | jq -r '.status // empty')
-            echo "Coolify deployment $deployment: $status"
-            case "$status" in
-              finished) exit 0 ;;
-              failed|cancelled|cancelled-with-warnings)
-                echo "::error::Coolify deployment $deployment ended as $status."
-                exit 1
-                ;;
-            esac
+              "https://deploy.innotel.us/api/v1/deployments/$deployment" || true)
+            if [ "$code" = "200" ]; then
+              status=$(jq -r '.status // empty' /tmp/oc-coolify-response.json 2>/dev/null || true)
+              echo "Coolify deployment $deployment: $status"
+              case "$status" in
+                finished) exit 0 ;;
+                failed|cancelled|cancelled-with-warnings)
+                  echo "::error::Coolify deployment $deployment ended as $status."
+                  exit 1
+                  ;;
+              esac
+            else
+              echo "Coolify deployment $deployment: status check returned HTTP ${code:-none}; retrying"
+            fi
             sleep 5
           done
           echo "::error::Timed out waiting for Coolify deployment $deployment."

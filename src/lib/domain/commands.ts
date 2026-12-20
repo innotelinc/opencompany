@@ -587,6 +587,8 @@ export function createAdHocTask(input: {
   acceptanceCriteria: string;
   employeeId: string;
   projectId?: string | null;
+  priority?: number;
+  dueAt?: string | null;
 }): string {
   const employee = getEmployee(input.companyId, input.employeeId);
   if (!employee) throw new Error("Employee not found in this company.");
@@ -595,6 +597,21 @@ export function createAdHocTask(input: {
     .map((line) => line.trim())
     .filter(Boolean);
   if (!criteria.length) throw new Error("At least one acceptance criterion is required.");
+
+  // Priority is a queue order, not a value: lower numbers run first, 50 is normal.
+  const priority = input.priority === undefined ? 50 : input.priority;
+  if (!Number.isInteger(priority) || priority < 1 || priority > 100) {
+    throw new Error("Priority must be a whole number between 1 and 100 (lower runs first).");
+  }
+  let dueAt: string | null = null;
+  if (input.dueAt !== undefined && input.dueAt !== null && String(input.dueAt).trim() !== "") {
+    const raw = String(input.dueAt).trim();
+    const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59.000Z` : raw;
+    const at = Date.parse(normalized);
+    if (!Number.isFinite(at)) throw new Error("Due date must be a valid date, for example 2026-12-31.");
+    dueAt = new Date(at).toISOString();
+  }
+
   const task = createTask({
     companyId: input.companyId,
     projectId: input.projectId ?? null,
@@ -606,6 +623,8 @@ export function createAdHocTask(input: {
     // when the owner assigns a one-off pass directly to an employee.
     requiredChecks: isPublicSiteTask(input.title) ? [...ALL_CHECKS] : ["files_exist"],
     assigneeId: employee.id,
+    priority,
+    dueAt,
     status: "pending",
   });
   recordActivity({
@@ -613,7 +632,7 @@ export function createAdHocTask(input: {
     actorType: "human",
     actorId: input.actorId,
     type: "task.created",
-    summary: `Owner assigned "${task.title}" to ${employee.name}.`,
+    summary: `Owner assigned "${task.title}" to ${employee.name}${dueAt ? `, due ${dueAt.slice(0, 10)}` : ""} (priority ${priority}).`,
     taskId: task.id,
   });
   return task.id;

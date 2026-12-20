@@ -14,9 +14,9 @@ implementation.
 |---|---|---|---|
 | `next` | 15.5.29 | MIT | App router, server components, API routes |
 | `react`, `react-dom` | 19.1.1 | MIT | UI |
-| `@copilotkit/react-core` | 1.85.0 | MIT | Chat state, frontend actions, readable state |
-| `@copilotkit/react-ui` | 1.85.0 | MIT | `CopilotChat` surface |
-| `@copilotkit/runtime` | 1.85.0 | MIT | CopilotKit runtime + `OpenAIAdapter` + Next app-router endpoint |
+| `@copilotkit/react-core` | 1.93.1 | MIT | Chat state, frontend actions, readable state |
+| `@copilotkit/react-ui` | 1.93.1 | MIT | `CopilotChat` surface |
+| `@copilotkit/runtime` | 1.93.1 | MIT | CopilotKit runtime + `OpenAIAdapter` + Next app-router endpoint |
 | `better-sqlite3` | 13.0.3 | MIT | SQLite driver |
 | `zod` | 3.25.76 | MIT | Validation of agent/plan payloads |
 
@@ -33,7 +33,7 @@ default; if an operator installs it, its own Apache-2.0 license applies.
 | CopilotKit/openmuse | `a4944f4c471d` | MIT | Durable workers, leases, computer takeover |
 | CopilotKit/OpenDots | `d4214aff10f0` | MIT | Per-agent tool/computer permissions, Spaces |
 | Anil-matcha/suparagent | `32dd0edbc1f0` | Apache-2.0 | Delegation, engine adapters, task attempts |
-| CopilotKit/CopilotKit | npm 1.85.0 | MIT | Chat, AG-UI interaction |
+| CopilotKit/CopilotKit | npm 1.93.1 | MIT | Chat, AG-UI interaction |
 | innotelinc/OpenMausBot | `50d7f49d7881` | Apache-2.0 | Pinned git submodule for the bot harness source; the app integrates through its public HTTP and MCP interfaces |
 
 Copies of the upstream repositories were cloned into `.upstream/` for inspection

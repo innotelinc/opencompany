@@ -4,8 +4,9 @@ import { NextResponse, type NextRequest } from "next/server";
  * First gate for every request: does the browser even claim a session, and is a
  * state-changing request coming from this origin?
  *
- * This runs on the edge runtime, so it deliberately does not import the session
- * module (which needs the database). It only reads the cookie's presence; the
+ * Next.js 16 runs this file (formerly `middleware.ts`) on the Node.js runtime.
+ * It deliberately does not import the session module: it only reads the
+ * cookie's presence; the
  * session itself is verified against the database by getSession() inside each
  * route and page, which fails closed on its own. A forged cookie therefore gets
  * past this check and is rejected there.
@@ -43,7 +44,7 @@ function isPublic(pathname: string): boolean {
   return pathname.startsWith("/api/auth/");
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Same-origin is checked before anything is treated as public: signing in is a
