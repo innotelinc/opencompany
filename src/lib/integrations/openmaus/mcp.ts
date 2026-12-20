@@ -214,11 +214,13 @@ export const OPENMAUS_MCP_TOOLS: McpTool[] = [
   },
   {
     name: "opencompany_routine",
-    description: "List or create recurring routines assigned to an employee.",
+    description:
+      "List, create, pause, resume, run now or delete recurring routines assigned to an employee. Pause, resume, run_now and delete need the routine id.",
     inputSchema: {
       type: "object",
       properties: {
-        action: actionProperty(["list", "create"]),
+        action: actionProperty(["list", "create", "pause", "resume", "run_now", "delete"]),
+        id: { type: "string", description: "Routine id for pause, resume, run_now and delete." },
         name: { type: "string" },
         instructions: { type: "string" },
         employeeId: { type: "string" },

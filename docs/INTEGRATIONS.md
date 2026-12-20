@@ -98,7 +98,7 @@ The bearer token acts as the owner with root authority. The tools are:
 | `opencompany_policy` | List, set or remove company policies |
 | `opencompany_company` | Update the company profile, halt or resume |
 | `opencompany_knowledge` | List, create, update or delete knowledge |
-| `opencompany_routine` | List or create routines |
+| `opencompany_routine` | List, create, pause, resume, run now or delete routines (control actions: `routines.list`, `routines.create`, `routines.pause`, `routines.resume`, `routines.run_now`, `routines.delete`) |
 | `opencompany_root` | Ensure the root grant, read its status, or run a host shell command |
 | `openmaus` | Health, list bots, send a message to an OpenMausBot bot |
 | `opencompany_control` | Call any dotted control action directly |

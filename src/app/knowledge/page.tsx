@@ -43,7 +43,7 @@ export default async function KnowledgePage() {
         {docs.map((doc) => {
           const history = versions.filter((version) => version.doc_id === doc.id).slice(0, 5);
           return (
-            <Panel key={doc.id}>
+            <Panel key={doc.id} id={`doc-${doc.id}`}>
               <div className="spread">
                 <div>
                   <div className="row" style={{ gap: 6 }}>

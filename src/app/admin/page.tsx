@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { tryGetSession } from "@/lib/session";
 import { getConfig, liveModelConfigured } from "@/lib/config";
 import {
+  listActivity,
   listEmployees,
   listExternalActions,
   listLedger,
@@ -17,6 +19,7 @@ import { listGatewayProviders } from "@/lib/engine/gateway-models";
 import { getStoredModelHealth } from "@/lib/engine/model-health";
 import { ALL_CHECKS, checkDescription } from "@/lib/engine/checks";
 import { Badge, Empty, Panel, relativeTime } from "@/components/ui";
+import { ActivityFeed } from "@/components/ActivityFeed";
 import { ActionButton, RoutineForm } from "@/components/OwnerConsole";
 import { BudgetSettings, DeploymentUpdateButton, QuarterReview, SiteProbeButton, SpendHistory } from "@/components/BudgetControls";
 import { SessionList } from "@/components/SessionList";
@@ -54,6 +57,8 @@ export default async function AdministrationPage() {
   const siteProbe = lastProbe(company.id);
   const feed = await deploymentFeed();
   const center = await deploymentCenter();
+  const recentActivity = listActivity(company.id, 12);
+  const employeeName = new Map(employees.map((employee) => [employee.id, employee.name]));
 
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -263,6 +268,28 @@ export default async function AdministrationPage() {
         </Panel>
       </div>
 
+      <Panel id="audit" title="Audit trail" hint="Newest first · export any range">
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <a className="btn small" href="/api/activity/export?format=csv">
+            Download CSV
+          </a>
+          <a className="btn small ghost" href="/api/activity/export?format=json">
+            Download JSON
+          </a>
+          <a className="btn small ghost" href="/api/activity/export?format=csv&prefix=assistant.">
+            Assistant actions CSV
+          </a>
+          <Link className="small" href="/search">
+            Search records →
+          </Link>
+        </div>
+        <ActivityFeed events={recentActivity} />
+        <p className="tiny faint" style={{ marginTop: 10 }}>
+          The export covers this company, oldest first, and accepts format, from, to, type and prefix filters. CSV cells that
+          look like spreadsheet formulas are prefixed with a quote.
+        </p>
+      </Panel>
+
       <div className="grid two">
         <Panel
           title="External actions"
@@ -302,19 +329,51 @@ export default async function AdministrationPage() {
 
         <Panel title="Routines" hint={`${routines.length}`}>
           {routines.length === 0 ? <Empty>No recurring duties scheduled.</Empty> : (
-            <ul className="list">
+            <div className="stack" style={{ gap: 10 }}>
               {routines.map((routine) => (
-                <li key={routine.id}>
-                  <span>
-                    <span className="small">{routine.name}</span>
-                    <br />
-                    <span className="tiny faint">every {routine.intervalMinutes}m · next {relativeTime(routine.nextRunAt)}</span>
-                  </span>
-                  <Badge tone={routine.enabled ? "ok" : "default"}>{routine.enabled ? "enabled" : "off"}</Badge>
-                </li>
+                <div key={routine.id} className="panel flat" style={{ padding: 12 }}>
+                  <div className="spread" style={{ alignItems: "flex-start" }}>
+                    <div>
+                      <span className="small">{routine.name}</span>
+                      <div className="tiny faint">
+                        {routine.assigneeId ? `${employeeName.get(routine.assigneeId) ?? "unknown employee"} · ` : ""}
+                        every {routine.intervalMinutes}m · next {relativeTime(routine.nextRunAt)}
+                        {routine.lastRunAt ? ` · last run ${relativeTime(routine.lastRunAt)}` : " · never run"}
+                      </div>
+                    </div>
+                    <Badge tone={routine.enabled ? "ok" : "default"}>{routine.enabled ? "enabled" : "paused"}</Badge>
+                  </div>
+                  <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                    <ActionButton
+                      endpoint="/api/routines"
+                      body={{ action: routine.enabled ? "pause" : "resume", id: routine.id }}
+                      label={routine.enabled ? "Pause" : "Resume"}
+                      tone="btn small"
+                    />
+                    {routine.enabled ? (
+                      <ActionButton
+                        endpoint="/api/routines"
+                        body={{ action: "run_now", id: routine.id }}
+                        label="Run now"
+                        tone="btn small"
+                      />
+                    ) : null}
+                    <ActionButton
+                      endpoint="/api/routines"
+                      body={{ action: "delete", id: routine.id }}
+                      label="Delete"
+                      tone="btn danger small"
+                      confirmText={`Delete the routine "${routine.name}"? Past passes and their tasks stay.`}
+                    />
+                  </div>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
+          <p className="tiny faint" style={{ marginTop: 10 }}>
+            Pause stops future passes. Run now asks the worker to start the next pass on its next tick; if the previous
+            pass is still open, that cycle is skipped and moved forward.
+          </p>
         </Panel>
       </div>
 

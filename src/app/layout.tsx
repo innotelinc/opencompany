@@ -47,6 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <nav className="nav">
               <NavLink href="/">Boardroom</NavLink>
               <NavLink href="/assistant">CopilotKit</NavLink>
+              <NavLink href="/search">Search</NavLink>
               <NavLink href="/decisions">
                 Decisions {pending.length > 0 ? <span className="nav-count">{pending.length}</span> : null}
               </NavLink>

@@ -131,7 +131,7 @@ export default async function OrganizationPage() {
         </div>
       </div>
 
-      <Panel title="Goals" hint={`${goals.filter((goal) => goal.status === "active").length} active`}>
+      <Panel id="goals" title="Goals" hint={`${goals.filter((goal) => goal.status === "active").length} active`}>
         <GoalsPanel goals={goalRows} unlinkedProjects={unlinkedProjects} />
       </Panel>
 

@@ -134,6 +134,9 @@ Current platform features:
 - **Brief templates** for common work; every field stays editable.
 - **Phone-friendly installable app** with browser alerts when a decision needs the owner.
 - **Editable spending limits**: new employees start at 100,000 cents ($1,000), editable from the roster or API; the yearly company budget stays editable in Administration.
+- **Routine controls**: pause, resume, run now, or delete any recurring duty from Administration; every change is written to the audit trail and past passes stay.
+- **Audit trail export**: download the company's activity trail as CSV or JSON, with date range, exact type and type prefix filters. CSV cells that look like spreadsheet formulas are neutralised.
+- **Company search**: one search box at `/search` (and `GET /api/search?q=`) across tasks, goals, projects, deliverables, knowledge, decisions, people and the audit trail.
 
 ## Commands
 

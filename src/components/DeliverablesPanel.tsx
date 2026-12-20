@@ -63,7 +63,7 @@ export default function DeliverablesPanel({ items }: { items: DeliverableReviewI
         const totalChecks = latest?.checks.length ?? 0;
         const canShare = item.versions.some((version) => version.checksPassed);
         return (
-          <article key={item.id} className="deliverable-card">
+          <article key={item.id} id={`deliverable-${item.id}`} className="deliverable-card">
             <div className="deliverable-head">
               <div>
                 <h3>{item.name}</h3>

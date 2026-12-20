@@ -355,6 +355,8 @@ page. The only routes reachable signed out are `/api/health` and `/api/public-si
 | `GET /api/deployments` | this host's deployments, newest first, `no-store`. |
 | `GET /api/public-site/health` | whether the public site answers right now — unauthenticated and deliberately thin, 200 or 503. `HEAD` is the same answer from the last recorded probe without making a request. |
 | `GET /api/preview/<deliverableId>/<path>` | one file from the latest version of a deliverable, from inside the artifact directory, with a restrictive CSP and `private, no-store`. A private preview, not a deployment. |
+| `GET /api/search?q=` | one text search across this company's tasks, goals, projects, deliverables, knowledge, decisions, people and audit trail. Queries under two characters return a hint instead of results. |
+| `GET /api/activity/export` | download the company audit trail as an attachment, oldest first. `?format=csv` (default) or `json`; optional `from` and `to` ISO timestamps, `type` (exact) and `prefix` (e.g. `assistant.`). Capped at 50,000 rows; the JSON body says `truncated` when the cap is reached. CSV cells that start like a spreadsheet formula are prefixed with a quote. |
 
 ### Writing
 
@@ -372,7 +374,7 @@ page. The only routes reachable signed out are `/api/health` and `/api/public-si
 | `POST /api/tasks/<id>` | `action`: `cancel`, `retry`, or `reassign` with `employeeId`. |
 | `POST /api/goals` | `title`, optional `description`, `budgetCents`. `PATCH /api/goals/<id>` accepts `title`, `description`, `budgetCents`, `status`; `DELETE /api/goals/<id>` removes it. |
 | `POST /api/knowledge` | `action`: `edit` or `delete` with `id`; otherwise a create with `title`, `body`, `accessScope` (`company`, `department`, `private`), `departmentId`, `ownerEmployeeId`. |
-| `POST /api/routines` | `name`, `instructions`, `employeeId`, optional `intervalMinutes` (default 1440). |
+| `POST /api/routines` | Create: `name`, `instructions`, `employeeId`, optional `intervalMinutes` (default 1440). Manage one existing routine with `action` and `id`: `pause`, `resume`, `run_now` (enable first; the worker starts it on its next tick, or skips while the last pass is open), or `delete` (past passes and their tasks stay). Every change is audited. `GET` lists routines. |
 | `POST /api/decisions/<id>` | `action`: `approve`, `reject`, or `revise` with `note`; `approve` may carry `actionDetails`, which must match the proposal or the approval is refused (409). |
 | `POST /api/autonomy` | `action`: `grant` with `kinds` and optional `note`, or `revoke` — the owner's standing approval, stored as policy so it survives restarts. |
 | `POST /api/budget` | `annualBudgetCents` (whole cents; `0` removes the budget). The older `monthlyLimitCents` is still accepted and read as twelve months. |

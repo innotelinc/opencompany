@@ -28,6 +28,7 @@ import {
   createOwnerGoal,
   createRoutineForEmployee,
   deleteOwnerGoal,
+  deleteRoutineForOwner,
   editKnowledge,
   haltCompany,
   pauseEmployee,
@@ -35,6 +36,8 @@ import {
   releaseComputer,
   resumeCompany,
   retryTask,
+  runRoutineNow,
+  setRoutineEnabled,
   submitOwnerBrief,
   takeOverComputer,
   terminateEmployee,
@@ -679,6 +682,29 @@ export async function runControlAction(
         intervalMinutes: num(input, "intervalMinutes") ?? 60,
       });
       return { created: true };
+    }
+
+    case "routines.pause":
+    case "routines.resume": {
+      const routineId = text(input, "id") ?? text(input, "routineId");
+      if (!routineId) throw new Error("routine id is required.");
+      const enabled = action === "routines.resume";
+      setRoutineEnabled({ companyId, actorId, routineId, enabled });
+      return { routineId, enabled };
+    }
+
+    case "routines.run_now": {
+      const routineId = text(input, "id") ?? text(input, "routineId");
+      if (!routineId) throw new Error("routine id is required.");
+      runRoutineNow({ companyId, actorId, routineId });
+      return { routineId, runRequested: true };
+    }
+
+    case "routines.delete": {
+      const routineId = text(input, "id") ?? text(input, "routineId");
+      if (!routineId) throw new Error("routine id is required.");
+      deleteRoutineForOwner({ companyId, actorId, routineId });
+      return { routineId, deleted: true };
     }
 
     case "root.ensure":

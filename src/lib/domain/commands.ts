@@ -511,6 +511,74 @@ export function createRoutineForEmployee(input: {
   });
 }
 
+function ownedRoutine(companyId: string, routineId: string) {
+  const routine = getDb()
+    .prepare("SELECT id, name, enabled FROM routines WHERE company_id = ? AND id = ?")
+    .get(companyId, routineId) as { id: string; name: string; enabled: number } | undefined;
+  if (!routine) throw new Error("Routine not found in this company.");
+  return routine;
+}
+
+/** Pause or resume a recurring duty. A paused routine never starts a pass. */
+export function setRoutineEnabled(input: {
+  companyId: string;
+  actorId: string;
+  routineId: string;
+  enabled: boolean;
+}): void {
+  const routine = ownedRoutine(input.companyId, input.routineId);
+  getDb()
+    .prepare("UPDATE routines SET enabled = ? WHERE company_id = ? AND id = ?")
+    .run(input.enabled ? 1 : 0, input.companyId, routine.id);
+  recordActivity({
+    companyId: input.companyId,
+    actorType: "human",
+    actorId: input.actorId,
+    type: input.enabled ? "routine.resumed" : "routine.paused",
+    summary: `Owner ${input.enabled ? "resumed" : "paused"} the routine "${routine.name}".`,
+    payload: { routineId: routine.id, enabled: input.enabled },
+  });
+}
+
+/**
+ * Make a routine due now. The worker picks it up on its next tick, and the
+ * existing in-flight guard still skips a cycle while the last pass is open.
+ */
+export function runRoutineNow(input: { companyId: string; actorId: string; routineId: string }): void {
+  const routine = ownedRoutine(input.companyId, input.routineId);
+  if (routine.enabled !== 1) throw new Error("Enable the routine before running it.");
+  getDb()
+    .prepare("UPDATE routines SET next_run_at = ? WHERE company_id = ? AND id = ?")
+    .run(nowIso(), input.companyId, routine.id);
+  recordActivity({
+    companyId: input.companyId,
+    actorType: "human",
+    actorId: input.actorId,
+    type: "routine.run_requested",
+    summary: `Owner asked the routine "${routine.name}" to run now.`,
+    payload: { routineId: routine.id },
+  });
+}
+
+/**
+ * Delete a routine. Passes it already started and their tasks stay in the
+ * record; only the schedule stops.
+ */
+export function deleteRoutineForOwner(input: { companyId: string; actorId: string; routineId: string }): void {
+  const routine = ownedRoutine(input.companyId, input.routineId);
+  getDb()
+    .prepare("DELETE FROM routines WHERE company_id = ? AND id = ?")
+    .run(input.companyId, routine.id);
+  recordActivity({
+    companyId: input.companyId,
+    actorType: "human",
+    actorId: input.actorId,
+    type: "routine.deleted",
+    summary: `Owner deleted the routine "${routine.name}". Past passes and their tasks stay.`,
+    payload: { routineId: routine.id },
+  });
+}
+
 export function createAdHocTask(input: {
   companyId: string;
   actorId: string;
