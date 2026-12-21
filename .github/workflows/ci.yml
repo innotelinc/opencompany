@@ -31,6 +31,11 @@ jobs:
 
       - run: npm run typecheck
 
+      # tests/dashboard-layout.test.ts runs a real Chromium layout check when CI
+      # is set, so the browser must be present (same install as the browser
+      # workflows).
+      - run: npx playwright install --with-deps chromium
+
       - run: npm test
 
       - run: npm run build
