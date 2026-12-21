@@ -10,9 +10,11 @@ import {
   listBackups,
   pruneBackups,
   restoreBackup,
+  verifyBackupFile,
 } from "../src/lib/db/backup";
 import { seedCompany } from "../scripts/seed";
-import { recordActivity } from "../src/lib/domain/repo";
+import { getOwner, listActivity, recordActivity } from "../src/lib/domain/repo";
+import { runLocalBackup, verifyNewestLocalBackup } from "../src/lib/domain/backups";
 import { cleanup } from "./helpers";
 
 const companyId = seedCompany();
@@ -82,4 +84,38 @@ test("retention keeps the newest backups and rejects invalid or damaged files", 
   fs.writeFileSync(damaged, "this is not a sqlite database");
   assert.throws(() => restoreBackup(damaged, { confirm: true }), /SQLite check/);
   assert.throws(() => restoreBackup(path.join(dir, "missing.db"), { confirm: true }), /not found/);
+});
+
+test("verifyBackupFile restores a local backup into a temporary database", async () => {
+  const backup = await createBackup();
+  const verified = verifyBackupFile(backup.path);
+  assert.equal(verified.bytes, backup.bytes);
+  assert.ok(verified.companies >= 1, "the restored copy has the company row");
+  assert.throws(
+    () => verifyBackupFile(path.join(backupDir(), "missing.db")),
+    /not found/,
+    "a missing file is reported, not ignored",
+  );
+});
+
+test("owner backup commands create, verify and audit local copies", async () => {
+  const owner = getOwner(companyId);
+  const input = { companyId, actorId: owner.id };
+
+  const local = await runLocalBackup(input);
+  assert.ok(fs.existsSync(path.join(backupDir(), local.backup.name)), "the local backup is on disk");
+
+  const verified = verifyNewestLocalBackup(input);
+  assert.equal(verified.name, local.backup.name);
+  assert.ok(verified.companies >= 1, "the restore test reads the company table");
+
+  const events = listActivity(companyId, 50);
+  assert.ok(
+    events.some((event) => event.type === "backup.created" && event.payload.name === local.backup.name),
+    "the local backup is audited",
+  );
+  assert.ok(
+    events.some((event) => event.type === "backup.verified" && event.payload.name === local.backup.name),
+    "the restore test is audited",
+  );
 });

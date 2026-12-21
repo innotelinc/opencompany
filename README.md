@@ -139,7 +139,9 @@ Current platform features:
 - **Company search**: one search box at `/search` (and `GET /api/search?q=`) across tasks, goals, projects, deliverables, knowledge, decisions, people and the audit trail.
 - **Task priority and due dates**: assign a task with priority (1 runs first, 100 last) and an optional due date; the worker queue follows priority, then the nearest due date.
 - **Database backups**: `npm run db:backup` copies the live SQLite database safely and keeps recent backups; `npm run db:restore` restores one with a confirmation flag and a safety copy of the current database.
-- **Scheduled off-site backups**: when the S3 backup variables are set, the container scheduler uploads each backup to an S3-compatible bucket, downloads the uploaded copy and runs a restore test, then prunes old remote backups. Use ONYX as the store (endpoint `https://storage.onyx.innotel.us`).
+- **Scheduled off-site backups**: when the S3 backup variables are set, the container scheduler uploads each backup to an S3-compatible bucket, checks the uploaded copy's size and SHA-256, runs a restore test, then prunes old remote backups. Use ONYX as the store (endpoint `https://storage.onyx.innotel.us`).
+- **Backup controls**: Administration → Backups shows the database size, local copies and the off-site state (last success, restore test, error, warning) with buttons to back up now, verify the newest local backup, download a local copy, or run an off-site cycle now. The same controls are at `GET`/`POST /api/backups`, with downloads at `GET /api/backups/<name>`; every outcome is audited. `/api/health` reports backup status.
+- **Supervised background work**: the container entrypoint restarts the worker or the backup scheduler 10 seconds after either exits. GitHub Actions CI runs the typecheck, the full test suite and the production build on every push and pull request.
 
 ## Commands
 

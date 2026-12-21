@@ -20,6 +20,7 @@ async function main() {
     if (result.removed.length) {
       console.log(`Removed ${result.removed.length} old off-site backup(s).`);
     }
+    for (const warning of result.warnings) console.warn(`Warning: ${warning}`);
   } finally {
     closeDb();
   }

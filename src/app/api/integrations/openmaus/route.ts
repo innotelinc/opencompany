@@ -30,7 +30,12 @@ export async function POST(request: Request) {
   } catch (error) {
     return fail(error instanceof Error ? error.message : "Sign in required.", 401);
   }
-  const body = await readJson<{ action?: string; botId?: string; text?: string; threadId?: string }>(request);
+  let body: { action?: string; botId?: string; text?: string; threadId?: string };
+  try {
+    body = await readJson<{ action?: string; botId?: string; text?: string; threadId?: string }>(request);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Request body is too large.", 413);
+  }
   const client = openMausClient();
   try {
     if (body.action === "health") return NextResponse.json({ ok: true, health: await client.health() });

@@ -23,10 +23,26 @@ fi
 # Sync /site from src/lib/public-site before the worker or web can serve.
 npm run site:publish -- --optional
 
+# Long-running helpers can exit on their own when something goes wrong. A small
+# supervisor restarts them, so the company does not silently lose its worker or
+# its backup scheduler while the web app keeps answering.
+supervise() {
+  name="$1"
+  shift
+  (
+    while true; do
+      status=0
+      "$@" || status=$?
+      echo "[$name] exited with status $status; restarting in 10s" >&2
+      sleep 10
+    done
+  ) &
+}
+
 # Scheduled off-site backups and restore test when the S3 settings are present.
 if [ -n "${OPENCOMPANY_BACKUP_S3_ENDPOINT:-}" ] || [ -n "${OPENCOMPANY_BACKUP_S3_BUCKET:-}" ]; then
-  npx tsx scripts/backup-scheduler.ts &
+  supervise backup-offsite npx tsx scripts/backup-scheduler.ts
 fi
 
-npm run worker &
+supervise worker npm run worker
 exec npm start

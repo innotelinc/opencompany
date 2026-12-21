@@ -12,7 +12,12 @@ export async function POST(request: Request) {
   } catch (error) {
     return fail(error instanceof Error ? error.message : "Sign in required.", 401);
   }
-  const body = await readJson<{ text?: string; voice?: string; format?: "wav" | "mp3" }>(request);
+  let body: { text?: string; voice?: string; format?: "wav" | "mp3" };
+  try {
+    body = await readJson<{ text?: string; voice?: string; format?: "wav" | "mp3" }>(request);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Request body is too large.", 413);
+  }
   if (!body.text?.trim()) return fail("text is required.");
   try {
     const audio = await synthesize(body.text, { voice: body.voice, format: body.format ?? "mp3" });

@@ -39,7 +39,12 @@ export async function POST(request: Request) {
   } catch (error) {
     return fail(error instanceof Error ? error.message : "Sign in required.", 401);
   }
-  const body = await readJson<{ action?: string; key?: string; command?: string }>(request);
+  let body: { action?: string; key?: string; command?: string };
+  try {
+    body = await readJson<{ action?: string; key?: string; command?: string }>(request);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Request body is too large.", 413);
+  }
   const key = body.key?.trim();
   if (!key) return fail("key is required.");
   try {

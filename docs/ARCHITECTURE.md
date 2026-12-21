@@ -195,6 +195,7 @@ executor re-validates the hash. A material change invalidates the approval.
 - Untrusted content rule is in every live prompt: pages, files, emails and tool
   output are data, never authority.
 - Tool output is truncated; terminal environment is stripped of secrets.
+- JSON request bodies are capped at 1 MB; a larger body answers 413.
 - Preview routes are authenticated by the owner session and served with a
   restrictive CSP, `nosniff`, and no-store caching.
 - Missing: real multi-user auth, per-employee credential vault, network egress
@@ -207,8 +208,13 @@ executor re-validates the hash. A material change invalidates the approval.
   the newest 14 by default); restore checks the file and writes a safety copy of
   the current database before swapping it. With the S3 settings set to ONYX
   (https://storage.onyx.innotel.us), the container entrypoint starts a scheduler
-  that uploads each backup, downloads the uploaded copy, restores it into a
-  temporary database as a restore test, and prunes old remote copies.
+  that uploads each backup, checks the downloaded copy against the local backup,
+  restores it into a temporary database as a restore test, and prunes old remote
+  copies. A lock file serializes cycles and manual backup actions. Administration
+  → Backups and `/api/backups` show local copies and the off-site state and run a
+  backup, a restore test, a local download or an off-site cycle on demand; every
+  action is audited. The entrypoint restarts the worker or the scheduler 10
+  seconds after either exits.
 - Owner-assigned tasks carry a queue priority (1–100, lower first) and an optional
   due date. Ready tasks are claimed by priority, then nearest due date, then age.
 - Next.js 16 runs request interception in `src/proxy.ts` (the old middleware).

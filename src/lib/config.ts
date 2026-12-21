@@ -7,6 +7,7 @@ import path from "node:path";
  */
 export function getConfig() {
   const num = (value: string | undefined, fallback: number) => {
+    if (value === undefined || value.trim() === "") return fallback;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
   };
@@ -132,6 +133,7 @@ export function getConfig() {
         prefix: process.env.OPENCOMPANY_BACKUP_S3_PREFIX?.trim() || "opencompany/",
         pathStyle: bool(process.env.OPENCOMPANY_BACKUP_S3_PATH_STYLE, true),
         keep: num(process.env.OPENCOMPANY_BACKUP_S3_KEEP, 30),
+        timeoutMs: num(process.env.OPENCOMPANY_BACKUP_S3_TIMEOUT_MS, 120_000),
       },
     },
     limits: {

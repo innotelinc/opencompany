@@ -30,8 +30,13 @@ import { spendAnalytics } from "@/lib/domain/analytics";
 import { lastProbe, publicSiteUrl } from "@/lib/public-site/uptime";
 import { deploymentFeed } from "@/lib/domain/deployments";
 import { deploymentCenter } from "@/lib/engine/coolify";
+import { backupOverview } from "@/lib/domain/backups";
 
 export const dynamic = "force-dynamic";
+
+function backupKb(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export default async function AdministrationPage() {
   const session = await tryGetSession();
@@ -57,6 +62,8 @@ export default async function AdministrationPage() {
   const siteProbe = lastProbe(company.id);
   const feed = await deploymentFeed();
   const center = await deploymentCenter();
+  const backups = backupOverview();
+  const newestBackup = backups.localBackups[0];
   const recentActivity = listActivity(company.id, 12);
   const employeeName = new Map(employees.map((employee) => [employee.id, employee.name]));
 
@@ -224,6 +231,103 @@ export default async function AdministrationPage() {
         <p className="tiny faint" style={{ marginTop: 10 }}>
           The platform goal is simple: AI employees and bots do the work under OpenMaus, the owner holds authority and
           approvals, and every result is checked and audited before it ships.
+        </p>
+      </Panel>
+
+      <Panel title="Backups" hint={backups.offsite.configured ? "Local and off-site" : "Local only"}>
+        <dl className="kv">
+          <dt>Database size</dt>
+          <dd className="tiny">
+            {backupKb(backups.databaseBytes)}
+            {backups.walBytes > 0 ? ` · ${backupKb(backups.walBytes)} write-ahead log` : ""}
+          </dd>
+          <dt>Local backups</dt>
+          <dd className="tiny">
+            {backups.localBackups.length} on disk · keeping the newest {backups.localKeep}
+          </dd>
+          <dt>Newest local</dt>
+          <dd className="tiny">
+            {newestBackup
+              ? `${newestBackup.name} · ${backupKb(newestBackup.bytes)} · ${relativeTime(newestBackup.createdAt)}`
+              : "none yet"}
+          </dd>
+          <dt>Off-site store</dt>
+          <dd className="tiny" style={{ wordBreak: "break-word" }}>
+            {backups.offsite.configured
+              ? `${backups.offsite.bucket} at ${backups.offsite.endpoint} · prefix ${backups.offsite.prefix || "(none)"}`
+              : backups.offsite.configError ?? "not configured"}
+          </dd>
+          <dt>Off-site schedule</dt>
+          <dd className="tiny">
+            {backups.offsite.configured
+              ? `every ${backups.offsite.scheduleHours}h · retry ${backups.offsite.retryMinutes}m · keep ${backups.offsite.keep} · timeout ${backups.offsite.timeoutMs}ms`
+              : "—"}
+          </dd>
+          <dt>Last success</dt>
+          <dd className="tiny">
+            {backups.offsite.state.lastSuccessAt
+              ? `${relativeTime(backups.offsite.state.lastSuccessAt)} · ${backups.offsite.state.lastBackupKey ?? ""}`
+              : "never"}
+          </dd>
+          <dt>Restore test</dt>
+          <dd className="tiny">
+            {backups.offsite.state.lastRestoreTestAt
+              ? `passed ${relativeTime(backups.offsite.state.lastRestoreTestAt)} · ${backups.offsite.state.lastRestoreCompanies ?? 0} company row(s)`
+              : "not yet"}
+          </dd>
+          <dt>Last error</dt>
+          <dd className="tiny" style={{ wordBreak: "break-word" }}>
+            {backups.offsite.state.lastError ?? "none"}
+          </dd>
+          {backups.offsite.state.lastWarning ? (
+            <>
+              <dt>Last warning</dt>
+              <dd className="tiny" style={{ wordBreak: "break-word" }}>
+                {backups.offsite.state.lastWarning}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+        <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+          <ActionButton endpoint="/api/backups" body={{ action: "local" }} label="Back up now" tone="btn small" />
+          {newestBackup ? (
+            <ActionButton
+              endpoint="/api/backups"
+              body={{ action: "verify" }}
+              label="Verify newest backup"
+              tone="btn small"
+            />
+          ) : null}
+          {backups.offsite.configured ? (
+            <ActionButton
+              endpoint="/api/backups"
+              body={{ action: "offsite" }}
+              label="Run off-site backup now"
+              tone="btn small"
+            />
+          ) : null}
+        </div>
+        {backups.localBackups.length > 0 ? (
+          <ul className="list" style={{ marginTop: 10 }}>
+            {backups.localBackups.slice(0, 5).map((backup) => (
+              <li key={backup.name}>
+                <span className="mono tiny">{backup.name}</span>
+                <span className="row" style={{ gap: 8 }}>
+                  <span className="tiny faint">
+                    {backupKb(backup.bytes)} · {relativeTime(backup.createdAt)}
+                  </span>
+                  <a className="btn small" href={`/api/backups/${encodeURIComponent(backup.name)}`}>
+                    Download
+                  </a>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="tiny faint" style={{ marginTop: 10 }}>
+          A local backup uses SQLite&apos;s online backup API and does not stop the app. Download streams a local copy to
+          this browser. Verify restores the newest local copy into a temporary database and checks the company table. The
+          scheduled off-site cycle uploads, downloads and restore-tests the uploaded copy, then prunes old remote copies.
         </p>
       </Panel>
 

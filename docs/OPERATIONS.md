@@ -230,13 +230,34 @@ without a session, because monitors, clients and the public site need them.
 Set these variables to turn on scheduled off-site backups. Use ONYX as
 the off-site store: its S3-compatible endpoint is
 `https://storage.onyx.innotel.us`. The container entrypoint starts
-`scripts/backup-scheduler.ts` beside the web app and worker
-when the endpoint or bucket is set. Each cycle creates a local SQLite backup,
-uploads it to the S3-compatible bucket, downloads that uploaded copy into a
-temporary folder, runs the restore path against a temporary database, reads
-the `companies` table, and prunes old remote backups. A failed upload or
-restore test is logged and retried after `OPENCOMPANY_BACKUP_RETRY_MINUTES`.
-The last attempt and success details live in `.data/backups/offsite-state.json`.
+`scripts/backup-scheduler.ts` beside the web app and worker when the endpoint
+or bucket is set. The entrypoint restarts the worker or the scheduler 10 seconds
+after either exits. Each cycle creates
+a local SQLite backup, streams it to the S3-compatible bucket, downloads that
+uploaded copy into a temporary folder, checks its size and SHA-256 against the
+local backup, runs the restore path against a temporary database, reads the
+`companies` table, and prunes old remote backups. The uploaded copy is never
+pruned in its own cycle, and an incomplete bucket listing stops pruning instead
+of guessing. A lock file (`.data/backups/offsite.lock`) keeps the scheduler and
+a manual `npm run db:backup:offsite` from running at the same time; a lock from
+a dead process, or older than an hour, is taken over. A failed backup, upload or
+restore test is logged and retried after `OPENCOMPANY_BACKUP_RETRY_MINUTES`,
+even when the last success is recent. A prune or state-write error is logged as
+a warning and does not count as a failed backup. The last attempt, success and
+warning details live in `.data/backups/offsite-state.json`.
+
+Administration → Backups shows the database size, local copies and the off-site
+state, with buttons to run a local backup, restore-test the newest local backup,
+download a local copy, or run an off-site cycle now. The same actions are at
+`GET`/`POST /api/backups`, and `GET /api/backups/<name>` downloads one local copy.
+Every backup action takes the same lock as the scheduled cycle, so a manual
+action cannot delete a backup that a cycle is uploading or verifying, and every
+outcome (success, refusal or failure) is written to the audit trail. The
+off-site action answers 202 when the cycle is still running after 20 seconds and
+finishes in the background, so a large database cannot outlast a proxy timeout.
+`/api/health` reports `backups.offsiteConfigured` and `backups.configError` (when
+the setup is incomplete) to any caller and the newest off-site success, error and
+warning to a signed-in owner.
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -247,6 +268,7 @@ The last attempt and success details live in `.data/backups/offsite-state.json`.
 | `OPENCOMPANY_BACKUP_S3_PREFIX` | `opencompany/` | Key prefix inside the bucket |
 | `OPENCOMPANY_BACKUP_S3_PATH_STYLE` | `1` | `1` uses path-style URLs; `0` uses virtual-host bucket URLs |
 | `OPENCOMPANY_BACKUP_S3_KEEP` | 30 | How many remote backups stay |
+| `OPENCOMPANY_BACKUP_S3_TIMEOUT_MS` | `120000` | Per-request timeout in milliseconds for uploads, downloads and bucket calls |
 | `OPENCOMPANY_BACKUP_SCHEDULE_HOURS` | 24 | Hours between successful cycles |
 | `OPENCOMPANY_BACKUP_RETRY_MINUTES` | 15 | Wait after a failed cycle |
 | `OPENCOMPANY_BACKUP_KEEP` | 14 | Local backups kept in `.data/backups` |
@@ -264,11 +286,12 @@ them again.
 
 - **Backups**: `npm run db:backup` writes a consistent copy into
   `.data/backups/opencompany-<timestamp>.db` while the app runs and keeps the
-  newest 14 (`--keep N` or `OPENCOMPANY_BACKUP_KEEP` changes that). Restore with
-  `npm run db:restore -- --file <backup.db> --confirm` after stopping the web
-  app and worker; the script checks the file first and saves the current
-  database beside it as `.pre-restore-<stamp>.bak`. The scheduled off-site
-  copy and restore test are in “Off-site backups” above.
+  newest 14 (`--keep N` or `OPENCOMPANY_BACKUP_KEEP` changes that). The owner can
+  download a local copy from Administration → Backups (`GET /api/backups/<name>`).
+  Restore with `npm run db:restore -- --file <backup.db> --confirm` after stopping
+  the web app and worker; the script checks the file first and saves the current
+  database beside it as `.pre-restore-<stamp>.bak`. The scheduled off-site copy
+  and restore test are in “Off-site backups” above.
 - **Interrupted work**: leave the worker running; expired leases are recovered on
   the next tick, marked `interrupted`, and retried within the task's attempt
   budget. Nothing resumes mid-flight.
@@ -373,7 +396,8 @@ bodies instead; failures are `{"ok":false,"error":"…"}` with a status of 400 f
 validation problem, 404 for something not in this company, 409 when a decision was
 already decided, 500 for an unexpected error, and 503 for health when the database
 cannot be opened. Bodies are read as JSON; a body that does not parse is treated as
-empty, so the field validation reports what is missing.
+empty, so the field validation reports what is missing, and a body larger than
+1 MB answers 413.
 
 ### Who a request is
 
@@ -389,10 +413,12 @@ third-party page. The only routes reachable signed out are `/api/health` and `/a
 
 | route | returns |
 | --- | --- |
-| `GET /api/health` | database reachable, company slug, agent backend, whether a live model is configured, worker heartbeat, provider health. 503 with a `hint` when the database is not seeded. |
+| `GET /api/health` | database reachable, company slug, agent backend, whether a live model is configured, worker heartbeat, backup status, provider health. 503 with a `hint` when the database is not seeded. |
 | `GET /api/live` | the cheap snapshot the live strip polls: `halted`, worker, counts of employees/working/open/running/completed/blocked, and the 8 newest activity rows in compact form. |
 | `GET /api/activity` | the activity trail plus `runEvents`, `worker` and `halted`. Paging is below. |
 | `GET /api/budget` | `annualLimitCents`, the monthly and quarterly pace, spend recorded this month and quarter, committed/estimated/recorded/verified cents, and model tokens. |
+| `GET /api/backups` | local backup copies with their sizes and times, the database size, and the off-site backup settings and state (never credentials). |
+| `GET /api/backups/<name>` | download one local backup file as an attachment (owner only). The name is looked up in the backup folder listing; an unknown name answers 404. The download is audited. |
 | `GET /api/goals`, `GET /api/employees`, `GET /api/tasks` | the goals, the roster with departments, and every task. |
 | `GET /api/autonomy` | the owner's standing approval, or null. |
 | `GET /api/deployments` | this host's deployments, newest first, `no-store`. |
@@ -421,6 +447,7 @@ third-party page. The only routes reachable signed out are `/api/health` and `/a
 | `POST /api/decisions/<id>` | `action`: `approve`, `reject`, or `revise` with `note`; `approve` may carry `actionDetails`, which must match the proposal or the approval is refused (409). |
 | `POST /api/autonomy` | `action`: `grant` with `kinds` and optional `note`, or `revoke` — the owner's standing approval, stored as policy so it survives restarts. |
 | `POST /api/budget` | `annualBudgetCents` (whole cents; `0` removes the budget). The older `monthlyLimitCents` is still accepted and read as twelve months. |
+| `POST /api/backups` | `action`: `local` writes a local backup and prunes old ones, `verify` restore-tests the newest local backup, `offsite` runs one full off-site cycle now. Answers 409 when another backup action or cycle is running or off-site backups are not configured, 404 when `verify` finds no local backup, and 502 when the bucket fails. `offsite` answers 202 when the cycle is still running after 20 seconds; every outcome is audited. |
 | `POST /api/computers/<employeeId>` | `action`: `takeover`, `release`, or `autonomy` with `mode` `guarded`, `yolo` or `host_control`, optional `reason`. |
 | `PATCH /api/projects/<id>` | `goalId` — which goal a project serves, or null. |
 | `POST /api/deployments` | `commit` (7–40 hex), `phase` `start` or `finish`, optional `source`, `status`, `detail` — what `scripts/deploy.sh` posts so a deploy appears in the console while it runs. |

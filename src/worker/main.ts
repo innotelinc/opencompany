@@ -140,7 +140,13 @@ async function main() {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 
   while (!stopping) {
-    await tickOnce();
+    try {
+      await tickOnce();
+    } catch (error) {
+      // A transient database error must not kill the worker; log it and retry
+      // on the next poll. The container supervisor also restarts a dead worker.
+      log(`tick loop error: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+    }
     if (stopping) break;
     await new Promise((resolve) => setTimeout(resolve, getConfig().limits.workerPollMs));
   }
