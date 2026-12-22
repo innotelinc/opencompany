@@ -39,7 +39,7 @@ upstream image, with the edge terminating TLS:
 | `OMB_LAN` | `1` | without it the server binds only `127.0.0.1` inside the container; with it, it binds all interfaces and still refuses connections that are not from a private address |
 | `OMB_PUBLIC_URL`, `OMB_WEBHOOK_PUBLIC_URL` | `https://bot.innotel.site` | pairing links and hook URLs the server prints |
 | `OMB_SERVER_NAME` | `bot.innotel.site` | the name the desktop app shows |
-| edge vhost | `bot.innotel.site` → `192.168.1.52:8801`, `*.innotel.site` certificate, HTTP forced to HTTPS | same front door as every other name |
+| edge vhost | `bot.innotel.site` → `192.168.1.51:8801`, `*.innotel.site` certificate, HTTP forced to HTTPS | same front door as every other name |
 
 `OMB_LAN=1` is the one deliberate compromise against upstream's loopback-trust
 model: it exists for a server reached over a LAN, and the listener still destroys
