@@ -27,8 +27,10 @@ export default async function MarketplacePage() {
             here.
           </p>
         </div>
-        <Badge tone={catalogue.checkedOut === catalogue.templates.length ? "ok" : "warn"}>
-          {catalogue.checkedOut} of {catalogue.templates.length} checked out
+        <Badge tone={catalogue.checkedOut === catalogue.templates.length ? "ok" : "info"}>
+          {catalogue.checkedOut === 0
+            ? `${catalogue.templates.length} pinned submodules`
+            : `${catalogue.checkedOut} of ${catalogue.templates.length} checked out`}
         </Badge>
       </header>
 
@@ -39,8 +41,8 @@ export default async function MarketplacePage() {
             title={template.name}
             hint={template.license}
             action={
-              <Badge tone={template.checkedOut ? "ok" : "warn"}>
-                {template.checkedOut ? "checked out" : "run submodule update"}
+              <Badge tone={template.checkedOut ? "ok" : "info"}>
+                {template.checkedOut ? "checked out" : "pinned in git"}
               </Badge>
             }
           >
@@ -72,13 +74,15 @@ export default async function MarketplacePage() {
 
       <Panel title="Setup and wiring" hint="Submodules">
         <p className="small muted" style={{ marginTop: 0 }}>
-          Every upstream repository is registered in <code>.gitmodules</code> and initialized with:
+          Every upstream repository is registered in <code>.gitmodules</code>. In a developer checkout, initialize
+          the pinned copies with <code>npm run upstream:init</code> or:
         </p>
         <pre className="pre small muted" style={{ overflow: "auto" }}>{`git submodule update --init --depth 1 upstream/openbot upstream/openduet upstream/openmuse upstream/opendots upstream/suparagent`}</pre>
         <p className="small muted">
           The marketplace reads a committed catalogue (<code>src/lib/domain/upstream.ts</code>) and reports which
-          pinned copies are present in the working tree. It does not copy or execute upstream code. The same
-          catalogue is available as JSON at <code>GET /api/marketplace</code>.
+          pinned copies are present in the working tree. The application image carries the catalogue and repository
+          links, not the upstream source. Nothing here copies or executes upstream code. The same catalogue is
+          available as JSON at <code>GET /api/marketplace</code>.
         </p>
       </Panel>
     </div>

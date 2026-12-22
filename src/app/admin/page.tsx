@@ -591,8 +591,11 @@ export default async function AdministrationPage() {
           </p>
           <p className="small muted">
             The upstream templates (OpenBot, OpenDuet, OpenMuse, OpenDots, Suparagent) are MIT or Apache-2.0
-            application templates pinned as git submodules under <code>{templates.root}/</code>; {templates.checkedOut} of{" "}
-            {templates.templates.length} are checked out. <Link href="/marketplace">Open the Marketplace →</Link>{" "}
+            application templates pinned as git submodules under <code>{templates.root}/</code>;{" "}
+            {templates.checkedOut > 0
+              ? `${templates.checkedOut} of ${templates.templates.length} are checked out in this working tree.`
+              : "their source is not included in this image."}{" "}
+            <Link href="/marketplace">Open the Marketplace →</Link>{" "}
             Several upstream templates depend on <strong>CopilotKit Intelligence</strong>, which is separately licensed
             and not redistributed here; this app neither uses nor requires it.
           </p>
