@@ -132,6 +132,9 @@ Current platform features:
 - **Daily digest**: preview or email a short report built from recorded facts.
 - **Insights**: spend trend, goal progress, workload, and employee scorecards from real run and ledger data.
 - **Brief templates** for common work; every field stays editable.
+- **Template marketplace**: `/marketplace` lists the upstream templates (OpenBot, OpenDuet, OpenMuse/OpenFuse, OpenDots, Suparagent) pinned as git submodules under `upstream/`, with license, revision and checkout state; `/api/marketplace` returns the same catalogue.
+- **Telno voice**: `OPENCOMPANY_TTS_PROVIDER=telno` speaks through the Telno Echo voice studio with `OPENCOMPANY_TELNO_API_KEY`; Deepgram and local Speaches/Chatterbox servers remain supported.
+- **Email and Coolify publishing**: approved email actions send through the configured SMTP relay; `OPENCOMPANY_DEPLOY_PROVIDER=coolify` publishes an approved deliverable as a read-only, expiring share link served by the Coolify-hosted application.
 - **Phone-friendly installable app** with browser alerts when a decision needs the owner.
 - **Editable spending limits**: new employees start at 100,000 cents ($1,000), editable from the roster or API; the yearly company budget stays editable in Administration.
 - **Routine controls**: pause, resume, run now, or delete any recurring duty from Administration; every change is written to the audit trail and past passes stay.
@@ -155,6 +158,7 @@ Current platform features:
 | `npm run db:backup:offsite` | Run one off-site backup cycle now: upload, restore test, remote retention cleanup |
 | `npm run db:restore` | Restore a backup (`--file <path> --confirm`); stop the app and worker first |
 | `npm run db:reset` | Clear company data and reseed |
+| `npm run upstream:init` | Check out the pinned upstream template submodules under `upstream/` |
 | `npm run db:migrate` | Apply SQL migrations |
 | `npm run demo` | Deterministic end-to-end slice |
 | `npm run site:publish` | Publish `src/lib/public-site/site.tsx` to `/site` after its checks pass (also runs automatically before `npm start` on each deploy) |
@@ -204,12 +208,14 @@ Current platform features:
 - Multi-user accounts. One owner signs in — through Authentik at auth.innotel.us when
   it is configured, otherwise with the console's own password (`npm run auth:password`) —
   and every query is company-scoped, but there are no invitations or roles yet.
-- Real public deployment, email or payments. Adapters return a clear `blocked`
-  state; nothing is sent or published.
+- Payments. No payment provider is configured; payment paths stay `blocked`.
 - Browser sessions require optional Playwright and are off by default.
   Terminal isolation is an allowlisted OS process in a workspace directory, not
   a VM — run the worker in a container for untrusted code.
-- Voice, mobile apps, marketplace, rich document Spaces, chart/metrics rollups.
+- Native mobile apps (the installable PWA covers phones), rich document Spaces,
+  chart/metrics rollups. Voice works through Telno Echo, Deepgram or
+  Speaches/Chatterbox when configured; the template marketplace lists the pinned
+  upstream repositories.
 - Verified provider invoices. Tokens are recorded; dollar amounts appear only
   from estimates and recorded usage, never invented.
 
@@ -250,9 +256,11 @@ The mirror is `/srv/opencompany.git`. On a host that was deployed by copying fil
 
 ## License
 
-Application code is MIT (see [LICENSE](LICENSE)). Upstream projects were
-inspected for architecture, not copied. CopilotKit Intelligence is separately
-licensed and is not used here. Details: [docs/LICENSING.md](docs/LICENSING.md).
+Application code is MIT (see [LICENSE](LICENSE)). Upstream application templates
+are pinned as read-only git submodules under `upstream/` (and
+`bots/openmausbot/upstream`), each keeping its own license; no upstream source is
+imported into the build. CopilotKit Intelligence is separately licensed and is
+not used here. Details: [docs/LICENSING.md](docs/LICENSING.md).
 
 ## Live model mode
 

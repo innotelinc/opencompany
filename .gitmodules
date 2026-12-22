@@ -2,3 +2,18 @@
 	path = bots/openmausbot/upstream
 	url = https://github.com/innotelinc/OpenMausBot.git
 	branch = main
+[submodule "upstream/openbot"]
+	path = upstream/openbot
+	url = https://github.com/CopilotKit/OpenBot.git
+[submodule "upstream/openduet"]
+	path = upstream/openduet
+	url = https://github.com/CopilotKit/OpenDuet.git
+[submodule "upstream/openmuse"]
+	path = upstream/openmuse
+	url = https://github.com/CopilotKit/openfuse.git
+[submodule "upstream/opendots"]
+	path = upstream/opendots
+	url = https://github.com/CopilotKit/OpenDots.git
+[submodule "upstream/suparagent"]
+	path = upstream/suparagent
+	url = https://github.com/Anil-matcha/suparagent.git

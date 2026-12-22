@@ -1,10 +1,15 @@
 import "./helpers";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { getConfig } from "../src/lib/config";
 import { actionHash } from "../src/lib/db";
 import {
+  addDeliverableVersion,
   addLedgerEntry,
+  createDeliverable,
   getExternalAction,
   listActivity,
   listActivityBefore,
@@ -13,6 +18,7 @@ import {
   listEmployees,
   recordActivity,
 } from "../src/lib/domain/repo";
+import { listShareLinks } from "../src/lib/domain/share-links";
 import { proposeDecision, approveDecision, rejectDecision } from "../src/lib/domain/decisions";
 import { canDispatch, quarterReview } from "../src/lib/domain/budget";
 import { activityView } from "../src/lib/domain/activity-view";
@@ -274,6 +280,84 @@ test("an approved external action is blocked when its details were altered after
   const stored = getExternalAction(companyId, created.id)!;
   assert.equal(stored.status, "blocked");
   assert.equal(listDecisions(companyId).find((item) => item.id === decision.id)!.status, "invalidated");
+});
+
+test("an approved deployment is published through Coolify as a read-only share link", async () => {
+  const keys = [
+    "OPENCOMPANY_DEPLOY_PROVIDER",
+    "COOLIFY_BASE_URL",
+    "COOLIFY_URL",
+    "COOLIFY_TOKEN",
+    "COOLIFY_APP_UUID",
+    "OPENCO_PUBLIC_URL",
+  ] as const;
+  const previous = new Map(keys.map((key) => [key, process.env[key]]));
+  const artifact = fs.mkdtempSync(path.join(os.tmpdir(), "oc-coolify-publish-"));
+  try {
+    fs.writeFileSync(path.join(artifact, "index.html"), "<!doctype html><title>Published</title>");
+    process.env.OPENCOMPANY_DEPLOY_PROVIDER = "coolify";
+    process.env.COOLIFY_BASE_URL = "http://192.0.2.10:8000";
+    process.env.COOLIFY_TOKEN = "test-token-value";
+    process.env.COOLIFY_APP_UUID = "app_uuid_test";
+    // A closed local port makes the reachability probe fail fast while the
+    // publication itself still succeeds and records the URL.
+    process.env.OPENCO_PUBLIC_URL = "http://127.0.0.1:1";
+
+    const deliverable = createDeliverable({
+      companyId,
+      projectId: null,
+      taskId: null,
+      name: "Coolify test site",
+      kind: "website",
+    });
+    addDeliverableVersion({
+      companyId,
+      deliverableId: deliverable.id,
+      artifactPath: artifact,
+      manifest: [{ path: "index.html", bytes: 38 }],
+      entryFile: "index.html",
+      notes: "",
+      checks: [{ id: "structure", passed: true }],
+      checksPassed: true,
+      createdByEmployeeId: developer.id,
+      runId: "run_coolify_publish_test",
+    });
+    const decision = proposeDecision({
+      companyId,
+      requestedByEmployeeId: developer.id,
+      taskId: null,
+      projectId: null,
+      kind: "public_deploy",
+      title: "Publish the Coolify test site",
+      businessReason: "Test",
+      action: {
+        kind: "public_deploy",
+        externalKind: "deployment_package",
+        target: "the coolify deployment",
+        deliverableId: deliverable.id,
+      },
+      risk: "high",
+    });
+    const approved = approveDecision({ companyId, decisionId: decision.id, actor: { type: "human", id: "owner" } });
+    assert.equal(approved.ok, true);
+    const action = listExternalActions(companyId).find((item) => item.decisionId === decision.id)!;
+    const outcome = await executeExternalAction(companyId, action.id, "test-worker");
+    assert.equal(outcome?.status, "succeeded");
+    const stored = getExternalAction(companyId, action.id)!;
+    assert.equal(stored.result?.published, true);
+    assert.equal(stored.result?.provider, "coolify");
+    assert.match(String(stored.result?.url), /^http:\/\/127\.0\.0\.1:1\/share\//);
+    const link = listShareLinks(companyId, deliverable.id)[0];
+    assert.ok(link, "a public read-only share link is stored for the deliverable");
+    assert.equal(stored.result?.shareLinkId, link.id);
+  } finally {
+    for (const key of keys) {
+      const value = previous.get(key);
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(artifact, { recursive: true, force: true });
+  }
 });
 
 test("ledger entries can be recorded without inventing provider charges", () => {

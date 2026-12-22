@@ -31,6 +31,9 @@ import { lastProbe, publicSiteUrl } from "@/lib/public-site/uptime";
 import { deploymentFeed } from "@/lib/domain/deployments";
 import { deploymentCenter } from "@/lib/engine/coolify";
 import { backupOverview } from "@/lib/domain/backups";
+import { voiceStatus } from "@/lib/integrations/voice";
+import { smtpConfigured } from "@/lib/mail";
+import { upstreamCatalogue } from "@/lib/domain/upstream";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +66,9 @@ export default async function AdministrationPage() {
   const feed = await deploymentFeed();
   const center = await deploymentCenter();
   const backups = backupOverview();
+  const voice = voiceStatus();
+  const templates = upstreamCatalogue();
+  const emailConfigured = smtpConfigured();
   const newestBackup = backups.localBackups[0];
   const recentActivity = listActivity(company.id, 12);
   const employeeName = new Map(employees.map((employee) => [employee.id, employee.name]));
@@ -224,7 +230,9 @@ export default async function AdministrationPage() {
           <dt>Employee browsers</dt>
           <dd>{config.limits.browserEnabled ? "Playwright enabled" : "disabled"}</dd>
           <dt>Voice</dt>
-          <dd>{config.integrations.voice.baseUrl ? "local speech server configured" : "not configured"}</dd>
+          <dd>
+            {voice.tts.configured ? `${voice.tts.provider} (${voice.tts.engine})` : "not configured"}
+          </dd>
           <dt>Desktops</dt>
           <dd>{config.integrations.desktop.provider === "docker" ? "Docker computers configured" : "not configured"}</dd>
         </dl>
@@ -582,13 +590,32 @@ export default async function AdministrationPage() {
             (MIT, pinned 1.93.1) for chat and AG-UI interaction, Next.js (MIT) and better-sqlite3 (MIT).
           </p>
           <p className="small muted">
-            The inspected upstream templates (OpenBot, OpenDuet, OpenMuse, OpenDots, Suparagent) are MIT or Apache-2.0
-            application templates, but several depend on <strong>CopilotKit Intelligence</strong>, which is separately
-            licensed and not redistributed here. No upstream source was copied into this repository.
+            The upstream templates (OpenBot, OpenDuet, OpenMuse, OpenDots, Suparagent) are MIT or Apache-2.0
+            application templates pinned as git submodules under <code>{templates.root}/</code>; {templates.checkedOut} of{" "}
+            {templates.templates.length} are checked out. <Link href="/marketplace">Open the Marketplace →</Link>{" "}
+            Several upstream templates depend on <strong>CopilotKit Intelligence</strong>, which is separately licensed
+            and not redistributed here; this app neither uses nor requires it.
           </p>
-          <p className="small muted">
-            No voice, mobile, marketplace, email or public deployment provider is configured. Those paths return an
-            explicit blocked state rather than a simulated success.
+          <dl className="kv">
+            <dt>Voice</dt>
+            <dd>{voice.tts.configured ? `${voice.tts.provider} (${voice.tts.engine})` : "not configured"}</dd>
+            <dt>Mobile</dt>
+            <dd>installable PWA (manifest + service worker)</dd>
+            <dt>Marketplace</dt>
+            <dd>
+              <Link href="/marketplace">{templates.templates.length} pinned upstream templates →</Link>
+            </dd>
+            <dt>Email</dt>
+            <dd>{emailConfigured ? "SMTP relay configured" : "not configured"}</dd>
+            <dt>Public deployment</dt>
+            <dd>
+              {center.configured
+                ? `Coolify (${center.live?.name ?? config.deployment.coolify.appName})`
+                : "not configured"}
+            </dd>
+          </dl>
+          <p className="tiny faint" style={{ marginTop: 10 }}>
+            Paths without a provider still return an explicit blocked state rather than a simulated success.
           </p>
         </Panel>
       </div>

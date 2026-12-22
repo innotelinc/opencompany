@@ -85,7 +85,7 @@ test("Coolify asks for its application uuid before it claims to be configured", 
   );
 });
 
-test("a configured Coolify updates one application in place and never takes files", () => {
+test("a configured Coolify publishes approved deliverables as public read-only links", () => {
   withEnv(
     {
       OPENCOMPANY_DEPLOY_PROVIDER: "coolify",
@@ -96,10 +96,35 @@ test("a configured Coolify updates one application in place and never takes file
     () => {
       const adapter = externalActionAdapter("deployment_package");
       assert.equal(adapter.id, "coolify");
-      assert.equal(adapter.configured, false);
-      assert.match(adapter.note, /in place/i);
+      assert.equal(adapter.configured, true);
+      assert.match(adapter.note, /read-only public link/i);
       // The trailing slash was stripped, so the note names the host cleanly.
       assert.match(coolifyNote(), /8000 owns application app_uuid_test/);
     },
   );
+});
+
+test("email actions use the SMTP relay when it is configured", () => {
+  const keys = ["SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_USER"] as const;
+  const previous = new Map(keys.map((key) => [key, process.env[key]]));
+  try {
+    for (const key of keys) delete process.env[key];
+    const missing = externalActionAdapter("external_communication");
+    assert.equal(missing.configured, false);
+    assert.match(missing.note, /No email provider/i);
+
+    process.env.SMTP_HOST = "mail.example.test";
+    process.env.SMTP_PORT = "587";
+    process.env.SMTP_FROM = "openco@example.test";
+    const configured = externalActionAdapter("email");
+    assert.equal(configured.configured, true);
+    assert.equal(configured.id, "email");
+    assert.match(configured.note, /mail\.example\.test/);
+  } finally {
+    for (const key of keys) {
+      const value = previous.get(key);
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

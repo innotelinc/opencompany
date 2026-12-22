@@ -163,6 +163,8 @@ tar -czf - \
   --exclude=./.env \
   --exclude=./.env.local \
   --exclude=./.upstream \
+  --exclude=./upstream \
+  --exclude=./bots/openmausbot/upstream \
   --exclude=./.freebuff \
   --exclude=./screenshots \
   --exclude='*.log' \

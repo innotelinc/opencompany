@@ -37,6 +37,8 @@
   ],
   "exclude": [
     "node_modules",
-    ".upstream"
+    ".upstream",
+    "upstream",
+    "bots/openmausbot/upstream"
   ]
 }

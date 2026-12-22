@@ -40,6 +40,7 @@ import {
   revokeShareLink,
 } from "../src/lib/domain/share-links";
 import { BRIEF_TEMPLATES } from "../src/lib/domain/templates";
+import { UPSTREAM_TEMPLATES, upstreamCatalogue } from "../src/lib/domain/upstream";
 import { rewritePublicUrls } from "../src/lib/public-site/rewrite-urls";
 import { cleanup, testDir } from "./helpers";
 
@@ -274,6 +275,22 @@ test("a pending decision appears only on the deliverable it targets", () => {
   assert.ok(siteItem, "the public site deliverable exists");
   assert.equal(targetItem?.pendingDecision?.title, "Only my deliverable");
   assert.equal(siteItem.pendingDecision, null, "the public site must not show another deliverable's decision");
+});
+
+test("the template marketplace lists every pinned upstream repository with its license", () => {
+  assert.equal(UPSTREAM_TEMPLATES.length, 5);
+  const catalogue = upstreamCatalogue();
+  assert.equal(catalogue.templates.length, 5);
+  assert.equal(catalogue.checkedOut, 5, "all five upstream submodules are checked out in this checkout");
+  for (const template of catalogue.templates) {
+    assert.match(template.repo, /^https:\/\/github\.com\//);
+    assert.ok(["MIT", "Apache-2.0"].includes(template.license));
+    assert.match(template.revision, /^[0-9a-f]{40}$/);
+    assert.ok(template.path.startsWith("upstream/"));
+    assert.equal(template.hasLicense, true, `${template.name} keeps its own LICENSE file`);
+    assert.ok(template.description.length > 20);
+    assert.ok(template.usedFor.length > 20);
+  }
 });
 
 test("brief templates are complete starting points and share URLs use their own mount", () => {

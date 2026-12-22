@@ -40,7 +40,12 @@ Copy `.env.example` to `.env`. Secrets belong in the server environment only.
 | `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Authentik is unavailable”. Without it, a test that needs a browser can use one short-lived session instead — see “Testing when the password form is closed” |
 | `OPENMAUS_CONTROL_TOKEN` | — | Bearer token OpenMaus bots use for `/api/mcp` and `/api/openmaus/control` |
 | `OPENCOMPANY_OPENMAUS_ROOT` | auto (`1` when openmaus backend or token) | `0` disables the OpenMaus root controller grant |
-| `OPENCOMPANY_TTS_PROVIDER` / `OPENCOMPANY_DEEPGRAM_MODEL` / `DEEPGRAM_API_KEY` | `deepgram` / `aura-2-orion-en` / — | Realistic Deepgram Aura-2 voice through the gateway or a direct key; falls back to browser speech |
+| `OPENCOMPANY_TTS_PROVIDER` / `OPENCOMPANY_TTS_MODEL` / `OPENCOMPANY_TTS_URL` | `auto` | `telno` (Telno Echo studio), `deepgram`, `speaches`, `chatterbox` or `whispercpp`; falls back to browser speech |
+| `OPENCOMPANY_TELNO_API_KEY` / `OPENCOMPANY_TELNO_TTS_URL` / `OPENCOMPANY_TTS_VOICE` / `OPENCOMPANY_TELNO_TIMEOUT_MS` | — / `https://echo.innotel.tech` / first Echo voice / 300000 | Telno Echo API key, address, voice id and generation timeout |
+| `OPENCOMPANY_DEEPGRAM_MODEL` / `DEEPGRAM_API_KEY` | `aura-2-orion-en` / — | Deepgram Aura-2 voice through the gateway or a direct key |
+| `OPENCOMPANY_STT_PROVIDER` / `OPENCOMPANY_STT_URL` / `OPENCOMPANY_STT_MODEL` | `speaches` / — / `Systran/faster-whisper-base` | Speech recognition server |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | — / 587 / 0 / — / — / — | Estate SMTP relay for approval escalation and approved email actions |
+| `OPENCOMPANY_DEPLOY_PROVIDER` | `none` | `coolify` publishes approved deliverables as read-only share links on the Coolify-hosted application; `vercel` uploads files through Vercel's REST API |
 
 Budget and plan policies live in the `policies` table (visible in
 Administration) and are enforced at dispatch, not in the UI.
@@ -743,19 +748,24 @@ version under it (`deploy.queued` in the feed) instead of proposing v1, v2, v3�
 decision the owner made by hand covers exactly the version they reviewed, and a pending
 one waits for them.
 
-This host runs with `OPENCOMPANY_DEPLOY_PROVIDER=none`, so an approved customer
-deployment is assembled into a local package (with its `DEPLOYMENT.md`) and recorded as
-**blocked** with the reason. Nothing leaves the box. To publish for real, configure a
-provider below. Coolify deploys from its own sources, so it cannot take delivered
-artifact files even when it owns the application: the package stays local.
+With `OPENCOMPANY_DEPLOY_PROVIDER=none` (the default), an approved customer
+deployment is assembled into a local package (with its `DEPLOYMENT.md`) and recorded
+as **blocked** with the reason; nothing leaves the box.
 
-A provider publishes from its own sources, so it cannot be handed the artifact
-files: the executor assembles the package locally (with `DEPLOYMENT.md`, for the
-audit trail), triggers a deployment, waits for it to finish, then fetches the
-public domain once. The outcome records whether the URL was reachable, so
-`succeeded` means published rather than merely accepted. The action is claimed
-exactly once: a failed or uncertain publication is never retried automatically,
-and a changed artifact invalidates the approval hash.
+With `OPENCOMPANY_DEPLOY_PROVIDER=coolify` and the Coolify application configured
+(`COOLIFY_BASE_URL`, `COOLIFY_TOKEN`, `COOLIFY_APP_UUID`, `OPENCO_PUBLIC_URL`), an
+approved deliverable is published as a read-only, 365-day share link served by the
+same Coolify-hosted application at `<OPENCO_PUBLIC_URL>/share/<token>`. The link is
+stored on the deliverable (revocable in Deliverables), the executor checks the URL
+once, and `DEPLOYMENT.md` carries the URL and link id. Coolify still owns the one
+application and updates it in place; no second application is created.
+
+With `OPENCOMPANY_DEPLOY_PROVIDER=vercel` and both `VERCEL_TOKEN` and
+`VERCEL_PROJECT_ID`, the executor uploads the artifact files through Vercel's REST
+API, waits for the deployment to finish, then checks the public URL once.
+
+The action is claimed exactly once: a failed or uncertain publication is never
+retried automatically, and a changed artifact invalidates the approval hash.
 
 ### Auto-deploy on push
 

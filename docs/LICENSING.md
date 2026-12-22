@@ -3,42 +3,46 @@
 ## This application
 
 OPENco. application code is released under the **MIT License** (see
-`LICENSE`). It was written for this project. No source files from the inspected
-repositories were copied into this repository; their ideas, data-model shapes and
-operational contracts informed the design, and the code here is an independent
-implementation.
+`LICENSE`). It was written for this project. Upstream application templates are
+pinned as read-only git submodules under `upstream/` (and
+`bots/openmausbot/upstream`); they keep their own LICENSE files in their own
+directories. Nothing in the application imports or copies upstream source, and
+the code here is an independent implementation informed by their ideas,
+data-model shapes and operational contracts. The template catalogue is exposed at
+`/marketplace` and `/api/marketplace`.
 
 ## Direct dependencies
 
 | Package | Version | License | Role |
 |---|---|---|---|
-| `next` | 15.5.29 | MIT | App router, server components, API routes |
-| `react`, `react-dom` | 19.1.1 | MIT | UI |
+| `next` | 16.5.3 | MIT | App router, server components, API routes |
+| `react`, `react-dom` | 19.3.1 | MIT | UI |
 | `@copilotkit/react-core` | 1.93.1 | MIT | Chat state, frontend actions, readable state |
 | `@copilotkit/react-ui` | 1.93.1 | MIT | `CopilotChat` surface |
 | `@copilotkit/runtime` | 1.93.1 | MIT | CopilotKit runtime + `OpenAIAdapter` + Next app-router endpoint |
-| `better-sqlite3` | 13.0.3 | MIT | SQLite driver |
-| `zod` | 3.25.76 | MIT | Validation of agent/plan payloads |
+| `better-sqlite3` | 13.2.0 | MIT | SQLite driver |
+| `zod` | 4.6.7 | MIT | Validation of agent/plan payloads |
 
 `openai` is installed as a dependency of the CopilotKit runtime and is used
 server-side for the OpenAI-compatible adapter. Playwright is **not** installed by
 default; if an operator installs it, its own Apache-2.0 license applies.
 
-## Upstream projects inspected
+## Upstream templates pinned as submodules
 
-| Project | Revision | License | Used how |
-|---|---|---|---|
-| CopilotKit/OpenBot | `25fe97c47168` | MIT | Architecture and approval/coworker concepts |
-| CopilotKit/OpenDuet | `f52288fff5cc` | MIT | Proactive briefs, routines, approvals framing |
-| CopilotKit/openmuse | `a4944f4c471d` | MIT | Durable workers, leases, computer takeover |
-| CopilotKit/OpenDots | `d4214aff10f0` | MIT | Per-agent tool/computer permissions, Spaces |
-| Anil-matcha/suparagent | `32dd0edbc1f0` | Apache-2.0 | Delegation, engine adapters, task attempts |
-| CopilotKit/CopilotKit | npm 1.93.1 | MIT | Chat, AG-UI interaction |
-| innotelinc/OpenMausBot | `50d7f49d7881` | Apache-2.0 | Pinned git submodule for the bot harness source; the app integrates through its public HTTP and MCP interfaces |
+| Project | Pinned revision | Submodule path | License | Used how |
+|---|---|---|---|---|
+| CopilotKit/OpenBot | `10f50bb96677` | `upstream/openbot` | MIT | Architecture and approval/coworker concepts |
+| CopilotKit/OpenDuet | `3aa593b4fd50` | `upstream/openduet` | MIT | Proactive briefs, routines, approvals framing |
+| CopilotKit/openfuse (formerly openmuse) | `40b772eea168` | `upstream/openmuse` | MIT | Durable workers, leases, computer takeover |
+| CopilotKit/OpenDots | `2f2884dfddc6` | `upstream/opendots` | MIT | Per-agent tool/computer permissions, Spaces |
+| Anil-matcha/suparagent | `dc8ccecbc4cb` | `upstream/suparagent` | Apache-2.0 | Delegation, engine adapters, task attempts |
+| CopilotKit/CopilotKit | npm 1.93.1 | direct dependency | MIT | Chat, AG-UI interaction |
+| innotelinc/OpenMausBot | `50d7f49d7881` | `bots/openmausbot/upstream` | Apache-2.0 | Bot harness source; the app integrates through its public HTTP and MCP interfaces |
 
-Copies of the upstream repositories were cloned into `.upstream/` for inspection
-and are excluded from version control. They are not part of the distributed
-application.
+Initialize the pinned copies with `npm run upstream:init` (or
+`git submodule update --init --depth 1`). They are reference copies only and are
+not modified or imported into the build. `src/lib/domain/upstream.ts` holds the
+committed catalogue the marketplace displays.
 
 ## CopilotKit Intelligence — separately licensed
 

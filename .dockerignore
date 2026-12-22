@@ -8,4 +8,5 @@ node_modules
 *.log
 .git
 screenshots
+upstream
 bots/openmausbot/upstream

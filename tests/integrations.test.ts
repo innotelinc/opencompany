@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OpenMausClient, type FetchLike } from "../src/lib/integrations/openmaus/client";
-import { apiRoot, voiceStatus } from "../src/lib/integrations/voice";
+import { apiRoot, synthesize, voiceStatus } from "../src/lib/integrations/voice";
 import { botPurpose, needsModelSelection } from "../src/lib/integrations/openmaus/models";
 import { demuxDockerStream, dockerEndpoint } from "../src/lib/integrations/desktop/docker";
 import { desktopKey } from "../src/lib/integrations/desktop";
@@ -89,6 +89,77 @@ test("voice uses Deepgram Aura-2 through the gateway when selected", () => {
   }
   assert.equal(apiRoot("http://127.0.0.1:8000/"), "http://127.0.0.1:8000/v1");
   assert.equal(apiRoot("http://127.0.0.1:8000/v1/"), "http://127.0.0.1:8000/v1");
+});
+
+test("voice uses the Telno Echo studio when selected", async () => {
+  const keys = [
+    "OPENCOMPANY_TTS_PROVIDER",
+    "OPENCOMPANY_TTS_URL",
+    "OPENCOMPANY_TELNO_TTS_URL",
+    "OPENCOMPANY_TELNO_API_KEY",
+    "OPENCOMPANY_TTS_MODEL",
+    "OPENCOMPANY_TTS_VOICE",
+    "OPENCOMPANY_TELNO_POLL_MS",
+    "OPENCOMPANY_TELNO_TIMEOUT_MS",
+    "OPENAI_API_KEY",
+    "DEEPGRAM_API_KEY",
+  ] as const;
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.OPENCOMPANY_TTS_PROVIDER = "telno";
+    process.env.OPENCOMPANY_TTS_URL = "https://echo.test/";
+    process.env.OPENCOMPANY_TELNO_API_KEY = "echo-test-key";
+    process.env.OPENCOMPANY_TTS_MODEL = "nano";
+    process.env.OPENCOMPANY_TTS_VOICE = "voice-id-1";
+    process.env.OPENCOMPANY_TELNO_POLL_MS = "1";
+    process.env.OPENCOMPANY_TELNO_TIMEOUT_MS = "5000";
+    delete process.env.OPENAI_API_KEY;
+    delete process.env.DEEPGRAM_API_KEY;
+
+    const status = voiceStatus();
+    assert.equal(status.tts.provider, "telno");
+    assert.equal(status.tts.engine, "telno-echo");
+    assert.equal(status.tts.configured, true);
+    assert.equal(status.tts.baseUrl, "https://echo.test");
+    assert.equal(status.tts.model, "nano");
+    assert.equal(status.tts.voice, "voice-id-1");
+
+    let polls = 0;
+    let sentBody: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("authorization"), "Bearer echo-test-key");
+      if (url === "https://echo.test/api/generations" && init?.method === "POST") {
+        sentBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return json({ id: "gen1", status: "queued" }, 201);
+      }
+      if (url === "https://echo.test/api/generations/gen1") {
+        polls += 1;
+        return json({ id: "gen1", status: polls >= 2 ? "done" : "running" });
+      }
+      if (url === "https://echo.test/api/generations/gen1/audio") {
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { "content-type": "audio/wav" },
+        });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    }) as typeof fetch;
+
+    const audio = await synthesize("Hello from Telno.");
+    assert.deepEqual([...audio.bytes], [1, 2, 3]);
+    assert.equal(audio.mime, "audio/wav");
+    assert.equal(polls, 2, "the queued generation is polled until it is done");
+    assert.deepEqual(sentBody, { voice_id: "voice-id-1", engine: "nano", text: "Hello from Telno." });
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
 });
 
 test("old free bot routes are treated as needing a new model", () => {

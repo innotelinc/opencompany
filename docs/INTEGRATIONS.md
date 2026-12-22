@@ -121,18 +121,35 @@ The emergency stop and employee pause still win over root. The owner can revoke
 the grant with `OPENCOMPANY_OPENMAUS_ROOT=0` or
 `POST /api/openmaus/control {"action":"computers.autonomy","employeeId":"...","mode":"guarded"}`.
 
-## 2. Voice: Deepgram Aura-2 with a local fallback
+## 2. Voice: Telno Echo, Deepgram Aura-2 or a local server
 
-The browser plays the configured server voice first (Deepgram Aura-2, for
-example `aura-2-orion-en` for Dean) and falls back to browser speech synthesis
-only when no server voice is available.
+The browser plays the configured server voice first and falls back to browser
+speech synthesis only when no server voice is available.
+
+The Telno estate's **Echo** voice studio (`https://echo.innotel.tech`, from the
+`telno` repository's `apps/echo`) renders a saved voice asynchronously. Create an
+Echo API key under **System → Access & API keys** and set:
+
+```bash
+OPENCOMPANY_TTS_PROVIDER=telno
+OPENCOMPANY_TTS_URL=https://echo.innotel.tech
+OPENCOMPANY_TELNO_API_KEY=<echo api key>
+OPENCOMPANY_TTS_MODEL=nano               # nano | turbo | multilingual
+OPENCOMPANY_TTS_VOICE=<echo voice id>    # optional; otherwise the first saved voice is used
+OPENCOMPANY_TELNO_TIMEOUT_MS=300000      # CPU generation can take a couple of minutes
+```
+
+A request creates a generation (`POST /api/generations`), polls it until `done`,
+then downloads `/api/generations/<id>/audio` as a WAV.
+
+Deepgram Aura-2 and the local servers remain available:
 
 ```bash
 OPENCOMPANY_TTS_PROVIDER=deepgram       # uses the gateway key, or DEEPGRAM_API_KEY
 OPENCOMPANY_DEEPGRAM_MODEL=aura-2-orion-en
 DEEPGRAM_API_KEY=                       # optional; the gateway serves deepgram/* models too
 
-# Optional local fallback when Deepgram is not configured
+# Local server when Deepgram is not configured
 OPENCOMPANY_TTS_PROVIDER=speaches       # or chatterbox
 OPENCOMPANY_TTS_URL=http://127.0.0.1:8000
 OPENCOMPANY_TTS_MODEL=speaches-ai/Kokoro-82M-v1.0-ONNX
@@ -144,7 +161,8 @@ OPENCOMPANY_STT_MODEL=Systran/faster-whisper-base
 ```
 
 With `OPENCOMPANY_TTS_PROVIDER=auto`, Deepgram is used when a direct key or the
-OpenAI-compatible gateway key is set; otherwise the local server is used.
+OpenAI-compatible gateway key is set, then Telno when `OPENCOMPANY_TELNO_API_KEY`
+is set, then the configured local server.
 
 Routes:
 
@@ -227,6 +245,39 @@ approvals stay bound to the reviewed action hash.
 `GET /api/integrations/status` reports what is configured (never a key). The
 OpenMaus root controller is the one explicit owner-granted exception described
 above.
+
+## 5. Email through the estate SMTP relay
+
+Approved `external_communication` / `email` actions and owner-approval escalation
+send through the SMTP relay when it is configured; otherwise they stay `blocked`
+with a clear reason.
+
+```bash
+SMTP_HOST=mail.innotel.us
+SMTP_PORT=587
+SMTP_FROM=openco@innotel.us
+SMTP_USER=...
+SMTP_PASS=...
+```
+
+An email action uses `payload.to` (or the action target) as the recipient and
+`payload.subject` / `payload.body` (or `message` / `text`) as the message.
+
+## 6. Public deployment through Coolify
+
+Coolify owns the one running application. With `OPENCOMPANY_DEPLOY_PROVIDER=coolify`
+and `COOLIFY_BASE_URL`, `COOLIFY_TOKEN`, `COOLIFY_APP_UUID` set, an approved
+deliverable is published as a read-only, 365-day share link served by that same
+application at `OPENCO_PUBLIC_URL/share/<token>`. The link is revocable from
+Deliverables, `DEPLOYMENT.md` records the URL and link id, and no second Coolify
+application is created. Vercel remains available as an alternative provider.
+
+## 7. Template marketplace
+
+The five upstream templates are pinned as git submodules under `upstream/`
+(`npm run upstream:init`). `/marketplace` and `GET /api/marketplace` list them
+with license, revision and checkout state; the catalogue lives in
+`src/lib/domain/upstream.ts`. CopilotKit Intelligence is not used or required.
 
 ## Repository note
 

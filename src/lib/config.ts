@@ -91,6 +91,21 @@ export function getConfig() {
           model: process.env.OPENCOMPANY_DEEPGRAM_MODEL?.trim() || "aura-2-orion-en",
           baseUrl: (process.env.OPENCOMPANY_DEEPGRAM_URL?.trim() || "https://api.deepgram.com/v1").replace(/\/+$/, ""),
         },
+        // Telno voice: the Echo studio in the Telno estate (apps/echo) renders a
+        // saved voice asynchronously over its API. The key is an Echo API key;
+        // OPENCOMPANY_TTS_URL (or OPENCOMPANY_TELNO_TTS_URL) is the Echo address.
+        telno: {
+          baseUrl: (
+            process.env.OPENCOMPANY_TELNO_TTS_URL?.trim() ||
+            process.env.OPENCOMPANY_TTS_URL?.trim() ||
+            "https://echo.innotel.tech"
+          ).replace(/\/+$/, ""),
+          apiKey: (process.env.OPENCOMPANY_TELNO_API_KEY ?? process.env.ECHO_API_KEY ?? "").trim(),
+          engine: (process.env.OPENCOMPANY_TTS_MODEL?.trim() || "nano").toLowerCase(),
+          voiceId: (process.env.OPENCOMPANY_TELNO_VOICE ?? process.env.OPENCOMPANY_TTS_VOICE ?? "").trim(),
+          timeoutMs: num(process.env.OPENCOMPANY_TELNO_TIMEOUT_MS, 300_000),
+          pollMs: num(process.env.OPENCOMPANY_TELNO_POLL_MS, 2_000),
+        },
         sttProvider: (process.env.OPENCOMPANY_STT_PROVIDER ?? "speaches").toLowerCase(),
         sttBaseUrl: (process.env.OPENCOMPANY_STT_URL ?? process.env.OPENCOMPANY_TTS_URL ?? "").replace(/\/+$/, ""),
         sttModel: process.env.OPENCOMPANY_STT_MODEL?.trim() ?? "Systran/faster-whisper-base",

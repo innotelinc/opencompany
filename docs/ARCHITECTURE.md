@@ -1,18 +1,22 @@
 # Architecture
 
-## 1. Upstream inspection
+## 1. Upstream templates
 
-Six projects were cloned and read at these pinned revisions (`git log -1`):
+The upstream application templates are pinned as git submodules under
+`upstream/` (and `bots/openmausbot/upstream`) at these revisions
+(`git submodule status`). They are reference copies: nothing in the application
+imports them, and `/marketplace` plus `/api/marketplace` list them with their
+license and pinned revision.
 
-| Project | Revision | Date | License | What it is | What we used |
+| Project | Pinned revision | Submodule | License | What it is | What we used |
 |---|---|---|---|---|---|
-| [OpenBot](https://github.com/CopilotKit/OpenBot) | `25fe97c47168` | 2026-11-09 | MIT | Bun monorepo workspace for AI coworkers: Postgres/Drizzle server, Kubernetes computers, MCP tools, approvals, audit, CopilotKit Intelligence for threads | Data-model shape (`agents`, `agent_profiles`, channels), approval policy ordering, computer-per-coworker boundary, standing-role prompt block |
-| [OpenDuet](https://github.com/CopilotKit/OpenDuet) | `f52288fff5cc` | 2026-10-31 | MIT | OpenBot fork with proactive briefs, routines, “asks before it acts” | Routine/schedule concept, human-in-the-loop framing, “what needs you / what can wait” reporting |
-| [openmuse](https://github.com/CopilotKit/openmuse) | `a4944f4c471d` | 2026-10-26 | MIT | Server + task worker + browser worker; durable plans, leases, pause/resume/cancel/retry, computer takeover, SQL recovery | Durable-signal vocabulary, lease-based task recovery, takeover console, worker separate from the app |
-| [OpenDots](https://github.com/CopilotKit/OpenDots) | `d4214aff10f0` | 2026-11-03 | MIT | Specialist “Dots”, document Spaces, per-Dot computers with browser/file/shell permissions, approval cards | Per-employee tool permissions, computer permissions, knowledge Spaces, approval-before-save pattern |
-| [Suparagent](https://github.com/Anil-matcha/suparagent) | `32dd0edbc1f0` | 2026-11-09 | Apache-2.0 | Team leads delegating to specialists, shared project folders, tasks, routines, engine adapters | Delegation depth and manager→report assignment, engine adapter boundary, task attempts |
-| [CopilotKit](https://github.com/CopilotKit/CopilotKit) | npm 1.93.1 | — | MIT | React chat + runtime + AG-UI protocol | `CopilotKit`, `CopilotChat`, `useCopilotAction`, `useCopilotReadable`, `OpenAIAdapter`, Next app-router endpoint |
-| [OpenMausBot](https://github.com/innotelinc/OpenMausBot) | `50d7f49d7881` | 2026-12-07 | Apache-2.0 | Local-first team-of-bots harness: bots, threads, turns, agent CLIs, MCP servers | Pinned git submodule `bots/openmausbot/upstream`; harness API client, employee backend, root controller, MCP control server and CopilotKit chat adapter |
+| [OpenBot](https://github.com/CopilotKit/OpenBot) | `10f50bb96677` | `upstream/openbot` | MIT | Bun monorepo workspace for AI coworkers: Postgres/Drizzle server, Kubernetes computers, MCP tools, approvals, audit, CopilotKit Intelligence for threads | Data-model shape (`agents`, `agent_profiles`, channels), approval policy ordering, computer-per-coworker boundary, standing-role prompt block |
+| [OpenDuet](https://github.com/CopilotKit/OpenDuet) | `3aa593b4fd50` | `upstream/openduet` | MIT | OpenBot fork with proactive briefs, routines, “asks before it acts” | Routine/schedule concept, human-in-the-loop framing, “what needs you / what can wait” reporting |
+| [openmuse](https://github.com/CopilotKit/openfuse) | `40b772eea168` | `upstream/openmuse` | MIT | Server + task worker + browser worker; durable plans, leases, pause/resume/cancel/retry, computer takeover, SQL recovery (upstream now named OpenFuse) | Durable-signal vocabulary, lease-based task recovery, takeover console, worker separate from the app |
+| [OpenDots](https://github.com/CopilotKit/OpenDots) | `2f2884dfddc6` | `upstream/opendots` | MIT | Specialist “Dots”, document Spaces, per-Dot computers with browser/file/shell permissions, approval cards | Per-employee tool permissions, computer permissions, knowledge Spaces, approval-before-save pattern |
+| [Suparagent](https://github.com/Anil-matcha/suparagent) | `dc8ccecbc4cb` | `upstream/suparagent` | Apache-2.0 | Team leads delegating to specialists, shared project folders, tasks, routines, engine adapters | Delegation depth and manager→report assignment, engine adapter boundary, task attempts |
+| [CopilotKit](https://github.com/CopilotKit/CopilotKit) | npm 1.93.1 | direct dependency | MIT | React chat + runtime + AG-UI protocol | `CopilotKit`, `CopilotChat`, `useCopilotAction`, `useCopilotReadable`, `OpenAIAdapter`, Next app-router endpoint |
+| [OpenMausBot](https://github.com/innotelinc/OpenMausBot) | `50d7f49d7881` | `bots/openmausbot/upstream` | Apache-2.0 | Local-first team-of-bots harness: bots, threads, turns, agent CLIs, MCP servers | Harness API client, employee backend, root controller, MCP control server and CopilotKit chat adapter |
 
 Source of truth: docs at [docs.copilotkit.ai](https://docs.copilotkit.ai) and each repository's README,
 `LICENSE`, `docs/approvals.md`, `docs/coworkers.md`, `docs/COMPUTERS.md`, and server source.

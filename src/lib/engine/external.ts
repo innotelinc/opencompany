@@ -14,6 +14,8 @@ import {
   updateDecision,
 } from "@/lib/domain/repo";
 import { readArtifactFiles } from "@/lib/engine/artifacts";
+import { createShareLink } from "@/lib/domain/share-links";
+import { sendMail, smtpConfigured, smtpSettings } from "@/lib/mail";
 import { coolifyConfigured, coolifyNote, coolifyProvider } from "@/lib/engine/coolify";
 import { publishToVercel } from "@/lib/engine/vercel";
 
@@ -38,6 +40,8 @@ type DeploymentTarget = {
   projectId: string;
   teamId: string;
   projectName: string;
+  /** Public origin of the Coolify-hosted application for read-only publish links. */
+  publicUrl: string;
 };
 
 /** Provider state for deployment actions. Secrets stay server-side and are never logged. */
@@ -45,20 +49,27 @@ function deploymentTarget(): DeploymentTarget {
   const { deployment } = getConfig();
   if (deployment.provider === "coolify") {
     const coolify = coolifyProvider();
-    // Coolify updates the application it runs in place; it deploys from its own
-    // sources, so delivered artifact files still cannot be handed to it. Reporting
-    // it as unconfigured here keeps that honest instead of rebuilding the company
-    // application to "publish" somebody else's site.
+    const publicUrl = (
+      process.env.OPENCO_PUBLIC_URL?.trim() ||
+      getConfig().integrations.openmaus.publicUrl ||
+      "https://opencompany.innotel.site"
+    ).replace(/\/+$/, "");
+    const configured = coolifyConfigured(coolify);
+    // Coolify owns the running application. An approved deliverable is published
+    // as a read-only, expiring share link served by that same application at its
+    // public origin, so one copy keeps serving the site and nothing is uploaded
+    // to a second host.
     return {
       id: "coolify",
-      configured: false,
-      note: coolifyConfigured(coolify)
-        ? "Coolify runs this application and updates it in place from Administration → Deployments. It deploys from its own sources, so delivered files are assembled into a local package and not published."
-        : `Coolify is selected as the deployment centre but is not configured. ${coolifyNote(coolify)}`,
+      configured,
+      note: configured
+        ? `Publishes the approved deliverable as a read-only public link from the Coolify-hosted application at ${publicUrl}/share/<token>. The same application is rebuilt in place when an update is asked for.`
+        : `Coolify is selected as the deployment provider but is not configured. ${coolifyNote(coolify)}`,
       token: "",
       projectId: "",
       teamId: "",
       projectName: coolify.appName,
+      publicUrl,
     };
   }
   if (deployment.provider === "vercel") {
@@ -74,20 +85,23 @@ function deploymentTarget(): DeploymentTarget {
       projectId,
       teamId,
       projectName,
+      publicUrl: "",
     };
   }
   const id = deployment.provider || "none";
+  const coolify = coolifyProvider();
   return {
     id,
     configured: false,
     note:
       id === "none"
-        ? "No public deployment provider is configured, so an approved deployment is packaged locally and not published. Set OPENCOMPANY_DEPLOY_PROVIDER=vercel to publish it, or =coolify to let Coolify own the running application."
-        : `No adapter is installed for deployment provider "${id}". Set OPENCOMPANY_DEPLOY_PROVIDER=vercel to publish approved deployments.`,
+        ? "No public deployment provider is configured, so an approved deployment is packaged locally and not published. Set OPENCOMPANY_DEPLOY_PROVIDER=vercel to publish it, or =coolify to publish through the Coolify-hosted application."
+        : `No adapter is installed for deployment provider "${id}". Set OPENCOMPANY_DEPLOY_PROVIDER=vercel or =coolify to publish approved deployments.`,
     token: "",
     projectId: "",
     teamId: "",
     projectName: "",
+    publicUrl: coolifyConfigured(coolify) ? getConfig().integrations.openmaus.publicUrl : "",
   };
 }
 
@@ -97,10 +111,14 @@ export function externalActionAdapter(kind: string): { id: string; configured: b
     return { id: target.id, configured: target.configured, note: target.note };
   }
   if (kind === "external_communication" || kind === "email") {
+    const configured = smtpConfigured();
+    const host = smtpSettings()?.host ?? "";
     return {
       id: "email",
-      configured: false,
-      note: "No email provider is configured. Nothing was sent.",
+      configured,
+      note: configured
+        ? `Sends through the configured SMTP relay at ${host}.`
+        : "No email provider is configured. Set SMTP_HOST, SMTP_PORT and SMTP_FROM to send approved messages. Nothing was sent.",
     };
   }
   return { id: kind, configured: false, note: `No adapter is installed for "${kind}".` };
@@ -202,7 +220,7 @@ async function runAdapter(companyId: string, actionId: string): Promise<External
     const deliverable = getDeliverable(companyId, deliverableId);
     const version = deliverable ? latestDeliverableVersion(companyId, deliverable.id) : null;
     const artifactPath = version?.artifactPath ?? String(action.payload.artifactPath ?? "");
-    if (!version || !fs.existsSync(artifactPath)) {
+    if (!deliverable || !version || !fs.existsSync(artifactPath)) {
       return { status: "failed", result: { reason: "Deliverable artifact is missing." } };
     }
     const target = ensureDir(
@@ -219,7 +237,65 @@ async function runAdapter(companyId: string, actionId: string): Promise<External
     }
 
     const provider = deploymentTarget();
-    if (provider.configured) {
+    if (provider.configured && provider.id === "coolify") {
+      const decision = action.decisionId ? getDecision(companyId, action.decisionId) : null;
+      const share = createShareLink({
+        companyId,
+        deliverableId: deliverable.id,
+        versionId: version.id,
+        label: `Published ${deliverable.name} v${version.version}`,
+        expiresInDays: 365,
+        createdBy: decision?.decidedBy ?? "system",
+      });
+      if (!share.ok) {
+        fs.writeFileSync(
+          path.join(target, "DEPLOYMENT.md"),
+          `# Deployment package\n\nPrepared for: ${action.target}\nDeliverable version: ${version.version}\nFiles: ${publishable.size}\nProvider: coolify "${provider.projectName}"\n\nPublication failed: ${share.reason}\n`,
+          "utf8",
+        );
+        return {
+          status: "failed",
+          result: {
+            published: false,
+            provider: "coolify",
+            reason: share.reason,
+            packagePath: path.relative(process.cwd(), target),
+            files: publishable.size,
+            deliverableVersion: version.version,
+          },
+        };
+      }
+      const url = `${provider.publicUrl}${share.url}`;
+      let reachable = false;
+      try {
+        const page = await fetch(url, { redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(20_000) });
+        reachable = page.ok;
+      } catch {
+        reachable = false;
+      }
+      const summary =
+        `# Deployment package\n\nPrepared for: ${action.target}\nDeliverable version: ${version.version}\n` +
+        `Files: ${publishable.size}\nProvider: coolify "${provider.projectName}"\n` +
+        `Public URL: ${url}\nReachable after deploy: ${reachable ? "yes" : "not confirmed"}\n` +
+        `Read-only link: ${share.link.id} (expires ${share.link.expiresAt.slice(0, 10)})\n` +
+        `\nPublished as a read-only link from the Coolify-hosted application; approval hash matched at execution.\n`;
+      fs.writeFileSync(path.join(target, "DEPLOYMENT.md"), summary, "utf8");
+      return {
+        status: "succeeded",
+        result: {
+          published: true,
+          provider: "coolify",
+          url,
+          reachable,
+          shareLinkId: share.link.id,
+          expiresAt: share.link.expiresAt,
+          packagePath: path.relative(process.cwd(), target),
+          files: publishable.size,
+          deliverableVersion: version.version,
+        },
+      };
+    }
+    if (provider.configured && provider.id === "vercel") {
       const published = await publishToVercel(publishable, provider);
       const summary =
         `# Deployment package\n\nPrepared for: ${action.target}\nDeliverable version: ${version.version}\n` +
@@ -265,15 +341,49 @@ async function runAdapter(companyId: string, actionId: string): Promise<External
   }
 
   if (action.kind === "external_communication" || action.kind === "email") {
-    return {
-      status: "blocked",
-      result: {
-        sent: false,
-        reason: adapter.note,
-        wouldSendTo: action.target,
-        provider: null,
-      },
-    };
+    const adapter = externalActionAdapter(action.kind);
+    if (!adapter.configured) {
+      return {
+        status: "blocked",
+        result: {
+          sent: false,
+          reason: adapter.note,
+          wouldSendTo: action.target,
+          provider: null,
+        },
+      };
+    }
+    const payload = action.payload;
+    const to = String(payload.to ?? payload.email ?? action.target ?? "").trim();
+    const subject =
+      String(payload.subject ?? `Approved message for ${action.target || "recipient"}`).trim().slice(0, 200) ||
+      "Approved message";
+    const body = String(payload.body ?? payload.message ?? payload.text ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return {
+        status: "blocked",
+        result: {
+          sent: false,
+          reason: `The approved action has no email address to send to (target: "${action.target}").`,
+          wouldSendTo: action.target,
+          provider: "email",
+        },
+      };
+    }
+    if (!body) {
+      return {
+        status: "blocked",
+        result: { sent: false, reason: "The approved action has no message body.", wouldSendTo: to, provider: "email" },
+      };
+    }
+    const sent = await sendMail({ to, subject, text: body });
+    if (!sent.ok) {
+      return {
+        status: "failed",
+        result: { sent: false, reason: sent.reason, wouldSendTo: to, provider: "email" },
+      };
+    }
+    return { status: "succeeded", result: { sent: true, to, subject, provider: "email" } };
   }
 
   return { status: "blocked", result: { reason: adapter.note, configured: adapter.configured } };
