@@ -37,7 +37,7 @@ Copy `.env.example` to `.env`. Secrets belong in the server environment only.
 | `OPENCO_PUBLIC_URL` | `https://opencompany.innotel.site` | Address the browser uses; redirects use it because the request arrives from the proxy as an internal host |
 | `AUTHENTIK_ISSUER_URL` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` | `https://auth.innotel.us/application/o/openco/` / `openco` / — | Set all three to sign in through Authentik at auth.innotel.us; the console's own password then answers 403 |
 | `OPENCO_SSO_ALLOWED_EMAILS` | owner, `admin@innotel.us`, `dhunter@innotel.us` | Comma-separated identities Authentik may present beyond the owner member's own address; `*` accepts any Authentik-verified identity |
-| `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Authentik is unavailable” |
+| `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Authentik is unavailable”. Without it, a test that needs a browser can use one short-lived session instead — see “Testing when the password form is closed” |
 | `OPENMAUS_CONTROL_TOKEN` | — | Bearer token OpenMaus bots use for `/api/mcp` and `/api/openmaus/control` |
 | `OPENCOMPANY_OPENMAUS_ROOT` | auto (`1` when openmaus backend or token) | `0` disables the OpenMaus root controller grant |
 | `OPENCOMPANY_TTS_PROVIDER` / `OPENCOMPANY_DEEPGRAM_MODEL` / `DEEPGRAM_API_KEY` | `deepgram` / `aura-2-orion-en` / — | Realistic Deepgram Aura-2 voice through the gateway or a direct key; falls back to browser speech |
@@ -194,8 +194,46 @@ is configured. Open it deliberately, and close it again afterwards:
 3. Sign in, do what the outage needs, then delete `OPENCO_PASSWORD_SIGNIN` and
    redeploy. The 403 is back and the form is gone.
 
-Failed password sign-ins are counted per address and email; five in fifteen minutes
-answers 429 until the window passes.
+Failed password sign-ins are counted per address and email; five in fifteen minutes answers 429 until the window passes.
+
+### Testing when the password form is closed
+
+Sometimes the password form is closed — SSO configured and
+`OPENCO_PASSWORD_SIGNIN` off — but the browser is still needed, for example to click
+through the owner's own panels. Signing in through Authentik needs a person at the
+IdP, so a tester can instead get one short-lived session row directly. This writes
+to the database and bypasses SSO, so treat it as break-glass: use it for a test,
+delete the session afterwards, and do not leave it in place.
+
+A script does it, so the row is correctly hashed and expires on its own:
+
+```sh
+OPENCO_MEMBER_EMAIL=dhunter@innotel.us npm run auth:temp-session -- --break-glass --ttl-minutes 15
+```
+
+The command refuses to run without `--break-glass`. The flag is the deliberate
+opt-in, so it cannot mint a session unless the caller asks for it by name. It
+prints one token. Put that value in the `oc_session` cookie of a browser, or sign
+in with a client that can set a cookie. The session expires after 15 minutes by
+default; pass `--ttl-minutes 1..60` to change that. To end it early, run the same
+command with `--break-glass` and the session id it printed:
+
+```sh
+OPENCO_MEMBER_EMAIL=dhunter@innotel.us npm run auth:temp-session -- --break-glass --delete sess_tmp_...
+```
+
+The row is scoped to one company, and the database keeps only the token's SHA-256.
+Each run prints a fresh token, so copy it at once and do not paste it into a ticket.
+Nothing is logged by the script.
+
+If the database is opened by hand instead, insert into `auth_sessions` with a
+SHA-256 of the token and an `expires_at` inside the window, and delete the row
+afterwards — the app checks that hash and the expiry, so a raw token or a missing
+expiry will not sign in.
+
+Unlike the password above, this path does not depend on `OPENCO_PASSWORD_SIGNIN` and
+works with SSO configured. That is why it stays break-glass: anyone who can reach
+the server shell can mint a session for any member without knowing a password.
 
 ### The console's own password
 
