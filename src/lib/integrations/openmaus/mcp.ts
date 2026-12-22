@@ -32,11 +32,11 @@ export const OPENMAUS_MCP_TOOLS: McpTool[] = [
   },
   {
     name: "opencompany_list",
-    description: "List records in OPENco.: employees, tasks, goals, decisions, knowledge, routines or policies.",
+    description: "List records in OPENco.: employees, tasks, goals, decisions, deliverables, knowledge, routines or policies.",
     inputSchema: {
       type: "object",
       properties: {
-        resource: actionProperty(["employees", "tasks", "goals", "decisions", "knowledge", "routines", "policies"]),
+        resource: actionProperty(["employees", "tasks", "goals", "decisions", "deliverables", "knowledge", "routines", "policies"]),
         status: { type: "string", description: "Optional decision status filter." },
         projectId: { type: "string", description: "Optional task project filter." },
       },
@@ -90,6 +90,24 @@ export const OPENMAUS_MCP_TOOLS: McpTool[] = [
         description: { type: "string" },
         budgetCents: { type: "number" },
         status: actionProperty(["active", "paused", "completed", "cancelled"]),
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "opencompany_deliverable",
+    description:
+      "Read and act on deliverables: list them, get one deliverable's status and version pinning, accept (or re-accept) a deliverable whose latest version passed its checks, or pin a checked public-site version (or release the pin to serve the newest passing version).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: actionProperty(["list", "get", "accept", "pin"]),
+        deliverableId: { type: "string", description: "Deliverable id (get/accept/pin), or omit with name." },
+        name: { type: "string", description: "Exact deliverable name for get/accept/pin." },
+        versionId: { type: "string", description: "Version id to pin (public site); null releases the pin." },
+        version: { type: "number", description: "Version number to pin (public site)." },
+        latest: { type: "boolean", description: "Pin action: true returns the public site to the newest passing version." },
       },
       required: ["action"],
       additionalProperties: false,
@@ -286,12 +304,13 @@ async function callTool(session: Session, name: string, args: ControlInput): Pro
         tasks: "tasks.list",
         goals: "goals.list",
         decisions: "decisions.list",
+        deliverables: "deliverables.list",
         knowledge: "knowledge.list",
         routines: "routines.list",
         policies: "policies.list",
       };
       const action = map[String(args.resource ?? "")];
-      if (!action) throw new Error("resource must be employees, tasks, goals, decisions, knowledge, routines or policies.");
+      if (!action) throw new Error("resource must be employees, tasks, goals, decisions, deliverables, knowledge, routines or policies.");
       return runControlAction(session, action, args);
     }
     case "opencompany_submit_brief":
@@ -300,6 +319,8 @@ async function callTool(session: Session, name: string, args: ControlInput): Pro
       return runControlAction(session, `tasks.${String(args.action)}`, args);
     case "opencompany_goal":
       return runControlAction(session, `goals.${String(args.action)}`, args);
+    case "opencompany_deliverable":
+      return runControlAction(session, `deliverables.${String(args.action)}`, args);
     case "opencompany_decide":
       return runControlAction(session, `decisions.${String(args.action)}`, args);
     case "opencompany_employee":

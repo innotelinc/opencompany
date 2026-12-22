@@ -87,10 +87,11 @@ The bearer token acts as the owner with root authority. The tools are:
 | Tool | What it does |
 |---|---|
 | `opencompany_status` | Full company snapshot, worker, OpenMaus readiness, counts, policies |
-| `opencompany_list` | List employees, tasks, goals, decisions, knowledge, routines, policies |
+| `opencompany_list` | List employees, tasks, goals, decisions, deliverables, knowledge, routines, policies |
 | `opencompany_submit_brief` | Submit an owner brief (goal, knowledge, CEO plan task) |
 | `opencompany_task` | Create, cancel, retry, reassign or complete a task |
 | `opencompany_goal` | List, create, update, complete or delete goals |
+| `opencompany_deliverable` | List/get deliverables (status, versions, pinning), accept or re-accept a checked deliverable, pin a public-site version (control actions: `deliverables.list`, `deliverables.get`, `deliverables.accept`, `deliverables.pin`) |
 | `opencompany_decide` | Approve, reject, revise or approve every pending decision |
 | `opencompany_employee` | List, hire, update, pause, resume or fire employees |
 | `opencompany_autonomy` | Read, grant or revoke unlimited standing approval |

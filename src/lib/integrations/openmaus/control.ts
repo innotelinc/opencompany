@@ -11,7 +11,10 @@ import {
   getGoal,
   getPolicies,
   getTask,
+  latestDeliverableVersion,
   listDecisions,
+  listDeliverables,
+  listDeliverableVersions,
   listDepartments,
   listEmployees,
   listGoals,
@@ -19,8 +22,14 @@ import {
   listRoutines,
   listTasks,
   recordActivity,
+  setDeliverableStatus,
   updateTask,
 } from "@/lib/domain/repo";
+import { reviewDeliverables } from "@/lib/domain/review";
+import {
+  PUBLIC_SITE_NAME,
+  setActivePublicSiteVersion,
+} from "@/lib/domain/public-site-version";
 import {
   cancelTaskTree,
   createAdHocTask,
@@ -82,6 +91,24 @@ function stringList(input: ControlInput, key: string): string[] {
 function record(input: ControlInput, key: string): ControlInput {
   const value = input[key];
   return value && typeof value === "object" && !Array.isArray(value) ? (value as ControlInput) : {};
+}
+
+/** Find one deliverable by id, or by its exact name when no id is given. */
+function resolveDeliverable(companyId: string, input: ControlInput) {
+  const deliverableId = text(input, "deliverableId");
+  const name = text(input, "name") ?? text(input, "deliverableName");
+  const deliverables = listDeliverables(companyId);
+  const found = deliverableId
+    ? deliverables.find((deliverable) => deliverable.id === deliverableId)
+    : name
+      ? deliverables.find((deliverable) => deliverable.name === name)
+      : undefined;
+  if (!found) throw new Error("Deliverable not found in this company.");
+  return found;
+}
+
+function reviewItem(companyId: string, deliverableId: string) {
+  return reviewDeliverables(companyId).find((item) => item.id === deliverableId) ?? null;
 }
 
 function bearerFrom(request: Request): string {
@@ -568,6 +595,68 @@ export async function runControlAction(
       if (action === "computers.takeover") takeOverComputer({ companyId, employeeId, actorId });
       else releaseComputer({ companyId, employeeId, actorId });
       return { employeeId };
+    }
+
+    case "deliverables.list":
+      return { deliverables: reviewDeliverables(companyId) };
+
+    case "deliverables.get": {
+      const deliverable = resolveDeliverable(companyId, input);
+      return { deliverable: reviewItem(companyId, deliverable.id) };
+    }
+
+    case "deliverables.accept": {
+      const deliverable = resolveDeliverable(companyId, input);
+      const latest = latestDeliverableVersion(companyId, deliverable.id);
+      if (!latest) throw new Error("This deliverable has no version to accept.");
+      if (!latest.checksPassed) throw new Error("The latest version failed its checks, so it cannot be accepted.");
+      const wasApproved = deliverable.status === "approved";
+      setDeliverableStatus(companyId, deliverable.id, "approved");
+      recordActivity({
+        companyId,
+        actorType: "human",
+        actorId,
+        type: wasApproved ? "deliverable.reaccepted" : "deliverable.accepted",
+        summary: `OpenMaus ${wasApproved ? "re-accepted" : "accepted"} "${deliverable.name}" v${latest.version}.`,
+        payload: {
+          deliverableId: deliverable.id,
+          versionId: latest.id,
+          version: latest.version,
+          previousStatus: deliverable.status,
+        },
+      });
+      const item = reviewItem(companyId, deliverable.id);
+      return { deliverable: item, accepted: true, reaccepted: wasApproved };
+    }
+
+    case "deliverables.pin": {
+      const deliverable = resolveDeliverable(companyId, input);
+      if (deliverable.name !== PUBLIC_SITE_NAME) {
+        throw new Error("Only the public site deliverable can be pinned.");
+      }
+      const latestRequested = input.latest === true || input.unpin === true || input.versionId === null;
+      let versionId: string | null;
+      if (latestRequested) {
+        versionId = null;
+      } else if (text(input, "versionId")) {
+        versionId = text(input, "versionId")!;
+      } else if (num(input, "version") !== undefined) {
+        const wanted = num(input, "version");
+        const match = listDeliverableVersions(companyId, deliverable.id).find((version) => version.version === wanted);
+        if (!match) throw new Error("That version does not belong to the public site.");
+        versionId = match.id;
+      } else {
+        throw new Error("Send versionId, version, or latest:true to serve the newest passing version.");
+      }
+      const result = setActivePublicSiteVersion({ companyId, actorId, versionId });
+      if (!result.ok) throw new Error(result.reason);
+      const item = reviewItem(companyId, deliverable.id);
+      return {
+        deliverable: item,
+        pinnedVersionId: item?.pinnedVersionId ?? null,
+        activeVersionId: item?.activeVersionId ?? null,
+        latest: versionId === null,
+      };
     }
 
     case "policies.list":
