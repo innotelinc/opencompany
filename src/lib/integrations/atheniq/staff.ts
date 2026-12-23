@@ -20,7 +20,12 @@ import {
   setPolicy,
 } from "@/lib/domain/repo";
 import type { Employee, EmployeeAuthority } from "@/lib/domain/types";
-import { OpenMausClient, type OpenMausBot } from "@/lib/integrations/openmaus/client";
+import { OpenMausClient, type OpenMausBot, type OpenMausModelSelection } from "@/lib/integrations/openmaus/client";
+import {
+  OPENMAUS_COMPAT_INSTANCE,
+  botPurpose,
+  pickOpenMausModel,
+} from "@/lib/integrations/openmaus/models";
 import { ATHENIQ_ACTIONS } from "./client";
 import {
   OPENMAUS_BOT_BINDING_PREFIX,
@@ -497,14 +502,43 @@ export async function syncAthenIQStaffBots(
     const employee = employeeId ? getEmployee(companyId, employeeId) : null;
     if (!employee || employee.terminatedAt) continue;
 
+    // Staff bots must run on the live gateway model. The harness default model
+    // (for example Groq gpt-oss-120b) rejects the full MCP context as too large.
+    let modelSelection: OpenMausModelSelection | undefined;
+    try {
+      const purpose = botPurpose({ name: employee.name, title: employee.title, description: "" });
+      const choice = await pickOpenMausModel(purpose);
+      if (choice) modelSelection = { instanceId: OPENMAUS_COMPAT_INSTANCE, model: choice.model };
+    } catch {
+      // Keep the bot's saved model when the gateway check cannot run.
+    }
+    const ensureStaffModel = async (bot: OpenMausBot): Promise<OpenMausBot> => {
+      if (!modelSelection || typeof client.updateBotModel !== "function") return bot;
+      const current = bot.modelSelection;
+      if (current?.instanceId === modelSelection.instanceId && current?.model === modelSelection.model) {
+        return bot;
+      }
+      try {
+        return await client.updateBotModel(
+          bot.id,
+          modelSelection,
+          bot.threadId ?? bot.tasks?.[0]?.threadId,
+        );
+      } catch {
+        return bot;
+      }
+    };
+
     const existing = getBotBinding(companyId, employee.id);
-    if (existing && bots.some((bot) => bot.id === existing.botId)) {
-      boundBotIds.add(existing.botId);
+    const bound = existing ? bots.find((bot) => bot.id === existing.botId) : undefined;
+    if (existing && bound) {
+      const linkedBot = await ensureStaffModel(bound);
+      boundBotIds.add(linkedBot.id);
       result.linked.push({
         employeeId: employee.id,
         name: employee.name,
-        botId: existing.botId,
-        botName: existing.botName,
+        botId: linkedBot.id,
+        botName: linkedBot.name,
         created: false,
       });
       continue;
@@ -533,6 +567,7 @@ export async function syncAthenIQStaffBots(
         bot = await client.createBot(
           employee.name,
           employee.roleInstructions.slice(0, 4_000),
+          modelSelection,
         );
         created = true;
         bots.push(bot);
@@ -556,6 +591,7 @@ export async function syncAthenIQStaffBots(
       result.errors.push(`${employee.name}: no OpenMausBot bot could be linked.`);
       continue;
     }
+    bot = await ensureStaffModel(bot);
     setBotBinding(
       companyId,
       employee.id,

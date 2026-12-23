@@ -11,7 +11,7 @@ import type {
   ReviewVerdict,
 } from "@/lib/engine/types";
 import { isPublicSiteTask } from "@/lib/public-site/task";
-import { OpenMausClient, OpenMausError, type OpenMausBot, type OpenMausModelSelection } from "./client";
+import { OpenMausClient, OpenMausError, type OpenMausBot, type OpenMausMessage, type OpenMausModelSelection } from "./client";
 import { getBotBinding, listBoundBotIds, setBotBinding } from "./bot-binding";
 import { isAtheniqTask } from "@/lib/integrations/atheniq/task";
 import { ATHENIQ_ACTIONS } from "@/lib/integrations/atheniq/client";
@@ -86,9 +86,27 @@ export class OpenMausBackend implements AgentBackend {
     }
 
     const messages = await client.messages(threadId);
-    const replies = messages
-      .filter((message) => message.kind === "text" && (message.text ?? "").trim().length > 0)
-      .filter((message) => !message.from?.botId || message.from.botId === bot.id);
+    const isBotReply = (message: OpenMausMessage) => {
+      const text = (message.text ?? "").trim();
+      if (message.kind !== "text" || !text || message.digest || message.automated) return false;
+      if (/^\[(?:digest|From OpenMausBot)\b/i.test(text)) return false;
+      return !message.from?.botId || message.from.botId === bot.id;
+    };
+    let failedDigestIndex = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i];
+      if (message.kind === "digest" && (message.turnSucceeded === false || /turn failed/i.test(message.text ?? ""))) {
+        failedDigestIndex = i;
+        break;
+      }
+    }
+    const repliedAfterFailure =
+      failedDigestIndex >= 0 && messages.slice(failedDigestIndex + 1).some(isBotReply);
+    if (failedDigestIndex >= 0 && !repliedAfterFailure) {
+      const detail = oneLine(messages[failedDigestIndex].text ?? "") || "unknown error";
+      throw new Error(`OpenMausBot turn failed: ${detail}`);
+    }
+    const replies = messages.filter(isBotReply);
     const reply = replies.at(-1)?.text?.trim() ?? "";
 
     input.log(
@@ -165,7 +183,25 @@ export class OpenMausBackend implements AgentBackend {
     const binding = getBotBinding(companyId, employeeId);
     if (binding) {
       const bound = bots.find((bot) => bot.id === binding.botId);
-      if (bound) return bound;
+      if (bound) {
+        // AthenIQ staff bots must run on the live gateway model; the harness
+        // default (for example Groq gpt-oss-120b) rejects the full MCP context.
+        if (staffTask && modelSelection && typeof client.updateBotModel === "function") {
+          const current = bound.modelSelection;
+          if (current?.instanceId !== modelSelection.instanceId || current?.model !== modelSelection.model) {
+            try {
+              return await client.updateBotModel(
+                bound.id,
+                modelSelection,
+                bound.threadId ?? bound.tasks?.[0]?.threadId,
+              );
+            } catch {
+              // Keep the bound bot on its current model if the harness refuses.
+            }
+          }
+        }
+        return bound;
+      }
     }
     const findStaffBot = (list: OpenMausBot[]): OpenMausBot | undefined => {
       const boundIds = listBoundBotIds(companyId);
@@ -195,7 +231,7 @@ export class OpenMausBackend implements AgentBackend {
     if (existing) {
       bind(existing);
       const current = existing.modelSelection;
-      const canMove = !current?.instanceId || current.instanceId === OPENMAUS_COMPAT_INSTANCE;
+      const canMove = staffTask || !current?.instanceId || current.instanceId === OPENMAUS_COMPAT_INSTANCE;
       if (modelSelection && canMove && current?.model !== modelSelection.model) {
         try {
           const updated = await client.updateBotModel(

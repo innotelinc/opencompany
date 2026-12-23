@@ -359,6 +359,7 @@ test("existing OpenMausBot staff bots keep their identity and new offices get a 
 test("an AthenIQ routine completes on a verified snapshot without a deliverable", async () => {
   let snapshotCalls = 0;
   let prompt = "";
+  let failNextTurn = false;
   const createdNames: string[] = [];
   const bots: Array<{ id: string; name: string; busy: boolean }> = [];
   const atheniqServer = await listen((request, response) => {
@@ -399,14 +400,30 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
     if (method === "GET" && url.pathname === "/api/threads/thread-provost/messages") {
       response.end(
         JSON.stringify({
-          messages: [
-            {
-              id: "msg-1",
-              kind: "text",
-              text: "Checked the snapshot, catalog and sync; no corrective action was needed.",
-              from: { botId: "bot-provost" },
-            },
-          ],
+          messages: failNextTurn
+            ? [
+                {
+                  id: "msg-2",
+                  kind: "text",
+                  automated: true,
+                  text: "[From OpenMausBot · retry · information only] Continue the request above.",
+                },
+                {
+                  id: "msg-3",
+                  kind: "digest",
+                  digest: true,
+                  turnSucceeded: false,
+                  text: "[digest] · turn failed: This message is too large for GPT OSS 120B. · no tool activity observed in this turn",
+                },
+              ]
+            : [
+                {
+                  id: "msg-1",
+                  kind: "text",
+                  text: "Checked the snapshot, catalog and sync; no corrective action was needed.",
+                  from: { botId: "bot-provost" },
+                },
+              ],
         }),
       );
       return;
@@ -458,6 +475,28 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
         (event) => event.type === "atheniq.operation" && event.taskId === task.id,
       ),
       "the verified operation is in the activity trail",
+    );
+
+    const session = {
+      company: getCompany(companyId)!,
+      owner,
+      sessionId: "atheniq-test",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    const probe = (await runControlAction(session, "tasks.create", {
+      employeeId: provost.id,
+      title: "AthenIQ: failed turn probe",
+      description: "Probe that a failed OpenMausBot turn is not reported as a completed operation.",
+    })) as { taskId?: string };
+    failNextTurn = true;
+    await workerTick(companyId, "atheniq-test-worker");
+    const probeTask = listTasks(companyId).find((candidate) => candidate.id === probe.taskId)!;
+    assert.notEqual(probeTask.status, "completed", "a failed OpenMausBot turn does not complete an AthenIQ task");
+    assert.equal(
+      listActivity(companyId, 300).some(
+        (event) => event.type === "atheniq.operation" && event.taskId === probeTask.id,
+      ),
+      false,
     );
   } finally {
     if (previous.backend === undefined) delete process.env.OPENCOMPANY_AGENT_BACKEND;
