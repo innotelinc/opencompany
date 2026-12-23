@@ -118,10 +118,28 @@ export class OpenMausBackend implements AgentBackend {
     );
 
     // AthenIQ operations act through the OpenCompany MCP tool; the verified
-    // institute snapshot, not a workspace file, is their output.
+    // institute snapshot, not a workspace file, is their output. A turn that
+    // timed out, was interrupted, or left only a preamble is not a finished
+    // operation: it has no acknowledged reply with a successful digest.
     if (isAtheniqTask(input.task)) {
+      const replyIndex = messages.findLastIndex(isBotReply);
+      const acknowledged = messages
+        .slice(replyIndex + 1)
+        .some(
+          (message) =>
+            message.kind === "digest" &&
+            message.turnSucceeded === true &&
+            !/turn failed/i.test(message.text ?? ""),
+        );
+      if (!reply || settled === "timed-out" || !acknowledged) {
+        throw new Error(
+          settled === "timed-out"
+            ? "OpenMausBot did not finish the turn before the timeout."
+            : "OpenMausBot finished without a completed reply.",
+        );
+      }
       return {
-        summary: oneLine(reply) || "AthenIQ operation finished.",
+        summary: oneLine(reply),
         simulated: false,
       };
     }

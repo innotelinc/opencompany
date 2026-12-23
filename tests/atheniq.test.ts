@@ -360,6 +360,7 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
   let snapshotCalls = 0;
   let prompt = "";
   let failNextTurn = false;
+  let silentNextTurn = false;
   const createdNames: string[] = [];
   const bots: Array<{ id: string; name: string; busy: boolean }> = [];
   const atheniqServer = await listen((request, response) => {
@@ -416,14 +417,30 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
                   text: "[digest] · turn failed: This message is too large for GPT OSS 120B. · no tool activity observed in this turn",
                 },
               ]
-            : [
-                {
-                  id: "msg-1",
-                  kind: "text",
-                  text: "Checked the snapshot, catalog and sync; no corrective action was needed.",
-                  from: { botId: "bot-provost" },
-                },
-              ],
+            : silentNextTurn
+              ? [
+                  {
+                    id: "msg-2",
+                    kind: "activity",
+                    role: "bot",
+                    text: "notice: still waiting for the model to reply.",
+                  },
+                ]
+              : [
+                  {
+                    id: "msg-1",
+                    kind: "text",
+                    text: "Checked the snapshot, catalog and sync; no corrective action was needed.",
+                    from: { botId: "bot-provost" },
+                  },
+                  {
+                    id: "msg-1-digest",
+                    kind: "digest",
+                    digest: true,
+                    turnSucceeded: true,
+                    text: "[digest] · tools: opencompany_opencompany_atheniq ×1 · reply: Checked the snapshot, catalog and sync.",
+                  },
+                ],
         }),
       );
       return;
@@ -483,6 +500,13 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
       sessionId: "atheniq-test",
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     };
+    const listedActivity = (await runControlAction(session, "activity.list", {
+      type: "atheniq.operation",
+      taskId: task.id,
+    })) as { activities?: Array<{ type?: string; taskId?: string }> };
+    assert.equal(listedActivity.activities?.length, 1, "activity.list returns the verified operation");
+    assert.equal(listedActivity.activities?.[0]?.taskId, task.id);
+
     const probe = (await runControlAction(session, "tasks.create", {
       employeeId: provost.id,
       title: "AthenIQ: failed turn probe",
@@ -495,6 +519,28 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
     assert.equal(
       listActivity(companyId, 300).some(
         (event) => event.type === "atheniq.operation" && event.taskId === probeTask.id,
+      ),
+      false,
+    );
+
+    await runControlAction(session, "tasks.cancel", { taskId: probeTask.id });
+    const silent = (await runControlAction(session, "tasks.create", {
+      employeeId: provost.id,
+      title: "AthenIQ: silent turn probe",
+      description: "Probe that an OpenMausBot turn without a completed reply is not reported as a completed operation.",
+    })) as { taskId?: string };
+    failNextTurn = false;
+    silentNextTurn = true;
+    await workerTick(companyId, "atheniq-test-worker");
+    const silentTask = listTasks(companyId).find((candidate) => candidate.id === silent.taskId)!;
+    assert.notEqual(
+      silentTask.status,
+      "completed",
+      "a turn with no completed bot reply does not complete an AthenIQ task",
+    );
+    assert.equal(
+      listActivity(companyId, 300).some(
+        (event) => event.type === "atheniq.operation" && event.taskId === silentTask.id,
       ),
       false,
     );

@@ -80,7 +80,8 @@ OpenMaus bots do not only run employee work. They can drive the whole company:
 3. The same control surface is available as plain JSON for scripts at
    `POST https://opencompany.innotel.site/api/openmaus/control` with body
    `{"action":"status"}` (or `{"action":"root.exec","command":"uname -a"}`) and the
-   same bearer header. An owner session cookie also works for testing.
+   same bearer header. An owner session cookie also works for testing. Scripts
+   can read recent activity with `{"action":"activity.list","type":"atheniq.operation","taskId":"..."}`.
 
 The bearer token acts as the owner with root authority. The tools are:
 
@@ -178,6 +179,12 @@ For `design_brief`, set `OPENCO_MCP_URL=https://opencompany.innotel.site/api`
 and `OPENCO_MCP_TOKEN=<OPENMAUS_CONTROL_TOKEN>` on `atheniq-mcp`. OpenCompany
 exposes `GET /api/company` (snapshot) and `POST /api/company/action`
 (`assign_task`) for that bridge with the control bearer or an owner session.
+
+`npm run smoke:atheniq` is the live staff check. With `OPENMAUS_CONTROL_TOKEN`
+set, it checks the AthenIQ bridge snapshot and staff bot models, triggers one
+enabled AthenIQ staff routine through OpenMausBot, waits for its task, and
+requires an `atheniq.operation` activity event with a real bot report. The
+Build image workflow runs it after every deploy to `main`.
 
 ## 2. Voice: Telno Echo, Deepgram Aura-2 or a local server
 
