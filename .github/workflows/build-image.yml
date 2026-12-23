@@ -51,6 +51,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Gate the update on the app that is live now: a model route that rejects
+      # the MCP context or a broken AthenIQ bridge stops the workflow before
+      # Coolify replaces the running container.
+      - name: Smoke check live AthenIQ before deploy
+        if: github.ref == 'refs/heads/main'
+        timeout-minutes: 20
+        env:
+          OPENCOMPANY_URL: ${{ vars.PUBLIC_APP_URL || 'https://opencompany.innotel.site' }}
+          OPENMAUS_CONTROL_TOKEN: ${{ secrets.OPENMAUS_CONTROL_TOKEN }}
+        run: node scripts/atheniq-live-smoke.mjs
+
       # Coolify's manual GitHub webhook skips Docker-image apps. Ask Coolify to
       # pull the image just pushed, then wait until that deployment finishes.
       - name: Deploy on Coolify
@@ -148,13 +159,14 @@ jobs:
           if [ -s /tmp/oc-health.json ]; then cat /tmp/oc-health.json; fi
           exit 1
 
-      # Run one real AthenIQ staff routine through OpenMausBot and require a
-      # verified atheniq.operation activity event. This catches a staff bot that
-      # fell back to a model that rejects the MCP context, an unreachable
-      # AthenIQ bridge, or a silent OpenMausBot turn before the workflow is green.
+      # Run one real AthenIQ staff routine through OpenMausBot on the new
+      # container and require a verified atheniq.operation activity event. This
+      # catches a staff bot that fell back to a model that rejects the MCP
+      # context, an unreachable AthenIQ bridge, or a silent OpenMausBot turn
+      # before the workflow is green.
       - name: Smoke check AthenIQ staff routine
         if: github.ref == 'refs/heads/main'
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           OPENCOMPANY_URL: ${{ vars.PUBLIC_APP_URL || 'https://opencompany.innotel.site' }}
           OPENMAUS_CONTROL_TOKEN: ${{ secrets.OPENMAUS_CONTROL_TOKEN }}

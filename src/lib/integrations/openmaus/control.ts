@@ -12,7 +12,7 @@ import {
   getPolicies,
   getTask,
   latestDeliverableVersion,
-  listActivity,
+  listActivityFiltered,
   listDecisions,
   listDeliverables,
   listDeliverableVersions,
@@ -438,12 +438,13 @@ export async function runControlAction(
 
     case "activity.list": {
       const limit = Math.min(Math.max(num(input, "limit") ?? 30, 1), 200);
-      const type = text(input, "type");
-      const taskId = text(input, "taskId");
-      const activities = listActivity(companyId, 300)
-        .filter((event) => (!type || event.type === type) && (!taskId || event.taskId === taskId))
-        .slice(0, limit);
-      return { activities };
+      return {
+        activities: listActivityFiltered(companyId, {
+          type: text(input, "type"),
+          taskId: text(input, "taskId"),
+          limit,
+        }),
+      };
     }
 
     case "tasks.list":

@@ -507,6 +507,18 @@ test("an AthenIQ routine completes on a verified snapshot without a deliverable"
     assert.equal(listedActivity.activities?.length, 1, "activity.list returns the verified operation");
     assert.equal(listedActivity.activities?.[0]?.taskId, task.id);
 
+    const listedRoutines = (await runControlAction(session, "routines.list", {})) as {
+      routines?: Array<{ name?: string; assigneeId?: string }>;
+    };
+    const smokeRoutine = listedRoutines.routines?.find(
+      (routine) => routine.name === "AthenIQ: institute operations review",
+    );
+    assert.equal(
+      smokeRoutine?.assigneeId,
+      provost.id,
+      "routines.list exposes the assigneeId the live smoke check reads",
+    );
+
     const probe = (await runControlAction(session, "tasks.create", {
       employeeId: provost.id,
       title: "AthenIQ: failed turn probe",

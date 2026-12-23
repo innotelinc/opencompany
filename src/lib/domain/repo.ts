@@ -960,24 +960,53 @@ export function recordActivity(input: {
     );
 }
 
+function activityFromRow(r: any): ActivityEvent {
+  return {
+    id: r.id,
+    companyId: r.company_id,
+    actorType: r.actor_type,
+    actorId: r.actor_id,
+    type: r.type,
+    summary: r.summary,
+    payload: parseJson(r.payload, {}),
+    taskId: r.task_id,
+    projectId: r.project_id,
+    createdAt: r.created_at,
+  };
+}
+
 export function listActivity(companyId: string, limit = 60, offset = 0): ActivityEvent[] {
   return getDb()
     .prepare(
       "SELECT * FROM activity_events WHERE company_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
     )
     .all(companyId, limit, offset)
-    .map((r: any) => ({
-      id: r.id,
-      companyId: r.company_id,
-      actorType: r.actor_type,
-      actorId: r.actor_id,
-      type: r.type,
-      summary: r.summary,
-      payload: parseJson(r.payload, {}),
-      taskId: r.task_id,
-      projectId: r.project_id,
-      createdAt: r.created_at,
-    }));
+    .map(activityFromRow);
+}
+
+/** Filtered activity query; filtering and limits run in SQL so callers do not scan the trail. */
+export function listActivityFiltered(
+  companyId: string,
+  filter: { type?: string; taskId?: string; limit?: number } = {},
+): ActivityEvent[] {
+  const clauses = ["company_id = ?"];
+  const params: unknown[] = [companyId];
+  if (filter.type) {
+    clauses.push("type = ?");
+    params.push(filter.type);
+  }
+  if (filter.taskId) {
+    clauses.push("task_id = ?");
+    params.push(filter.taskId);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 60, 1), 200);
+  params.push(limit);
+  return getDb()
+    .prepare(
+      `SELECT * FROM activity_events WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+    )
+    .all(...params)
+    .map(activityFromRow);
 }
 
 /**

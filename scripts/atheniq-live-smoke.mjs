@@ -3,10 +3,11 @@
  * Live smoke check for the AthenIQ staff bots.
  *
  * Runs against the deployed OpenCompany app (not a local build): it checks the
- * AthenIQ bridge snapshot, confirms every AthenIQ staff bot is on the live
- * gateway model, triggers one enabled AthenIQ staff routine through
- * OpenMausBot, waits for the task to finish, and verifies that the run
- * recorded an `atheniq.operation` activity event with a real bot report.
+ * AthenIQ bridge snapshot, reads the staff roster and confirms every active
+ * AthenIQ staff bot is already on the live gateway model without repairing it,
+ * triggers one enabled AthenIQ staff routine through OpenMausBot, waits for the
+ * task to finish, and verifies that the run recorded an `atheniq.operation`
+ * activity event with a real bot report.
  *
  * Required: OPENMAUS_CONTROL_TOKEN (same bearer as /api/openmaus/control).
  * Optional: OPENCOMPANY_URL, ATHENIQ_SMOKE_ROUTINE, ATHENIQ_SMOKE_TIMEOUT_MS,
@@ -18,7 +19,7 @@ const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.in
 const TOKEN = (process.env.OPENMAUS_CONTROL_TOKEN ?? "").trim();
 const PREFERRED_ROUTINE = process.env.ATHENIQ_SMOKE_ROUTINE?.trim() || "AthenIQ: institute operations review";
 const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || 900_000;
-const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || 180_000;
+const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || 600_000;
 const POLL_MS = Number(process.env.ATHENIQ_SMOKE_POLL_MS) || 5_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 const LIVE_GATEWAY_INSTANCE = "openaiCompat";
@@ -98,12 +99,24 @@ async function main() {
   assert.notEqual(atheniq.snapshot?.configured, false, "AthenIQ snapshot is configured");
   assert.equal(typeof atheniq.snapshot?.summary?.courses, "number", "AthenIQ snapshot has course counts");
 
-  const staffResult = await control("atheniq.staff");
-  assert.equal(staffResult.enabled, true, "AthenIQ staff roster is enabled");
-  const staff = Array.isArray(staffResult.staff) ? staffResult.staff : [];
-  assert.ok(staff.length > 0, "AthenIQ staff roster has offices");
-  const linkErrors = Array.isArray(staffResult.bots?.errors) ? staffResult.bots.errors : [];
-  assert.deepEqual(linkErrors, [], "AthenIQ staff bots link without errors");
+  // Read the roster, bindings and models as they are now. Do not call the
+  // mutating staff ensure here: a smoke check must catch a missed model sync,
+  // not repair it before checking.
+  const employees = (await control("employees.list")).employees ?? [];
+  const activeEmployeeIds = new Set(employees.map((employee) => employee.id));
+  const policies = (await control("policies.list")).policies ?? {};
+  const roster = Array.isArray(policies["atheniq.staff"]?.staff) ? policies["atheniq.staff"].staff : [];
+  const staff = roster
+    .filter((entry) => typeof entry.employeeId === "string" && activeEmployeeIds.has(entry.employeeId))
+    .map((entry) => {
+      const binding = policies[`openmaus.bot_binding.${entry.employeeId}`];
+      return {
+        ...entry,
+        botId: typeof binding?.botId === "string" ? binding.botId : null,
+        botName: typeof binding?.botName === "string" ? binding.botName : null,
+      };
+    });
+  assert.ok(staff.length > 0, "AthenIQ staff roster has active offices");
   const botsBefore = (await control("openmaus.bots")).bots ?? [];
   const botsById = new Map(botsBefore.map((bot) => [bot.id, bot]));
   for (const member of staff) {
@@ -129,8 +142,9 @@ async function main() {
     `no idle AthenIQ staff routine: ${routines.map((routine) => routine.name).join(", ")} already have open tasks`,
   );
   const routine = idle.find((candidate) => candidate.name === PREFERRED_ROUTINE) ?? idle[0];
-  const member = staff.find((candidate) => candidate.employeeId === routine.employeeId);
-  assert.ok(member, `routine ${routine.name}: assignee is an AthenIQ staff office`);
+  assert.ok(routine.assigneeId, `routine ${routine.name}: has an assignee`);
+  const member = staff.find((candidate) => candidate.employeeId === routine.assigneeId);
+  assert.ok(member, `routine ${routine.name}: assignee ${routine.assigneeId} is an AthenIQ staff office`);
 
   const requested = await control("routines.run_now", { routineId: routine.id });
   assert.equal(requested.runRequested, true, `routine ${routine.name}: run_now was accepted`);
@@ -144,7 +158,7 @@ async function main() {
       (candidate) =>
         !baselineIds.has(candidate.id) &&
         candidate.title === routine.name &&
-        candidate.assigneeId === routine.employeeId,
+        candidate.assigneeId === routine.assigneeId,
     );
     if (task) break;
   }

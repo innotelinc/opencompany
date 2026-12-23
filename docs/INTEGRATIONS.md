@@ -181,10 +181,11 @@ exposes `GET /api/company` (snapshot) and `POST /api/company/action`
 (`assign_task`) for that bridge with the control bearer or an owner session.
 
 `npm run smoke:atheniq` is the live staff check. With `OPENMAUS_CONTROL_TOKEN`
-set, it checks the AthenIQ bridge snapshot and staff bot models, triggers one
-enabled AthenIQ staff routine through OpenMausBot, waits for its task, and
-requires an `atheniq.operation` activity event with a real bot report. The
-Build image workflow runs it after every deploy to `main`.
+set, it reads the AthenIQ bridge snapshot, staff roster, bindings and bot models
+without repairing them, triggers one enabled AthenIQ staff routine through
+OpenMausBot, waits for its task, and requires an `atheniq.operation` activity
+event with a real bot report. The Build image workflow runs it before Coolify
+replaces the live container and again on the new container after deploy.
 
 ## 2. Voice: Telno Echo, Deepgram Aura-2 or a local server
 
