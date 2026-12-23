@@ -28,6 +28,9 @@ const PUBLIC_PATHS = [
   // verify the token themselves; middleware only has to let the request reach them.
   "/api/mcp",
   "/api/openmaus",
+  // atheniq-mcp calls the company snapshot and assign_task with the OpenMaus
+  // control bearer; the routes verify the token themselves.
+  "/api/company",
   // Read-only client links carry their own token and need no console session.
   "/share",
   // Phone alert files: the manifest, service worker and icon are static and public.
