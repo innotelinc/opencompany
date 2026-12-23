@@ -3,6 +3,7 @@ import { getConfig } from "@/lib/config";
 import { listCompanies } from "@/lib/domain/repo";
 import { workerTick } from "@/lib/engine/orchestrator";
 import { ensureOpenMausRoot } from "@/lib/integrations/openmaus/controller";
+import { ensureAthenIQStaffBots } from "@/lib/integrations/atheniq/staff";
 import { syncOpenMausBotModels } from "@/lib/integrations/openmaus/models";
 import { escalatePendingApprovals } from "@/lib/domain/approvals";
 import { processDeckCompanyTick } from "@/lib/engine/deck-runner";
@@ -94,6 +95,25 @@ async function main() {
         if (root.changed) log(`OpenMaus root controller ready for ${company.slug} (${root.employeeId})`);
       } catch (error) {
         log(`could not prepare the OpenMaus root controller for ${company.slug}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  // Idempotent: ensure the AthenIQ Institute staff roster and link each office
+  // to its OpenMausBot bot before the model sync so new bots get a live model.
+  if (getConfig().integrations.atheniq.staffEnabled) {
+    for (const company of listCompanies()) {
+      try {
+        const staff = await ensureAthenIQStaffBots(company.id);
+        if (staff.changed || staff.bots.linked.length || staff.bots.errors.length) {
+          log(
+            `AthenIQ staff ready for ${company.slug}: ${staff.staff.length} office(s), ` +
+              `${staff.bots.linked.length} bot(s) linked` +
+              (staff.bots.errors.length ? `, ${staff.bots.errors.length} link error(s): ${staff.bots.errors.join("; ")}` : ""),
+          );
+        }
+      } catch (error) {
+        log(`could not prepare AthenIQ staff for ${company.slug}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   }

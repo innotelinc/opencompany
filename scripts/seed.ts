@@ -5,6 +5,7 @@
 import { getConfig } from "../src/lib/config";
 import { ensurePublicSiteFoundation } from "./public-site";
 import { ensureOpenMausRoot } from "../src/lib/integrations/openmaus/controller";
+import { ensureAthenIQInstitute } from "../src/lib/integrations/atheniq/staff";
 import { closeDb, getDb, newId, nowIso, tx } from "../src/lib/db";
 import {
   createEmployee,
@@ -28,6 +29,10 @@ export function seedCompany(options: { reset?: boolean } = {}) {
     if (config.integrations.openmaus.rootEnabled) {
       ensureOpenMausRoot(existing.id);
       added.push("OpenMaus root controller");
+    }
+    if (config.integrations.atheniq.staffEnabled) {
+      const atheniq = ensureAthenIQInstitute(existing.id);
+      if (atheniq.changed) added.push("AthenIQ staff");
     }
     console.log(
       `Company "${config.companySlug}" already exists (${existing.id}).` +
@@ -248,6 +253,7 @@ export function seedCompany(options: { reset?: boolean } = {}) {
 
   ensurePublicSiteFoundation(companyId);
   if (config.integrations.openmaus.rootEnabled) ensureOpenMausRoot(companyId);
+  if (config.integrations.atheniq.staffEnabled) ensureAthenIQInstitute(companyId);
   console.log(`Seeded company "${config.companySlug}" (${companyId}) with ${listEmployees(companyId).length} AI employees.`);
   console.log(`Owner: ${config.ownerEmail}`);
   console.log(`Set the sign-in password with: npm run auth:password -- ${config.ownerEmail}`);

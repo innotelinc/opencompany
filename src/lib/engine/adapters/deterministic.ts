@@ -3,6 +3,7 @@ import type { AgentBackend, AgentRunInput, AgentRunResult } from "@/lib/engine/t
 import { ALL_CHECKS } from "@/lib/engine/checks";
 import { sourcePublicSiteFiles } from "@/lib/public-site/publish";
 import { isPublicSiteTask } from "@/lib/public-site/task";
+import { isAtheniqTask } from "@/lib/integrations/atheniq/task";
 import type { CheckResult } from "@/lib/domain/types";
 
 /**
@@ -499,6 +500,10 @@ export class DeterministicBackend implements AgentBackend {
 
     // The availability watch observes whether the site answers; the orchestrator
     // runs the probe and records it, so this pass builds no artifact.
+    if (input.task.kind === "work" && isAtheniqTask(input.task)) {
+      return { summary: "AthenIQ operation observed (deterministic run).", simulated: true };
+    }
+
     if (input.task.kind === "work" && /availability watch/i.test(input.task.title)) {
       return {
         summary: "Checked whether the public site answers; the observation is recorded by the server.",

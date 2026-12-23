@@ -9,9 +9,31 @@ import {
   updateWorkTitle,
 } from "@/lib/domain/setup";
 import { fail, ok, readJson, unexpected } from "@/lib/api";
+import { listDepartments, listEmployees } from "@/lib/domain/repo";
+import { resolveControlSession } from "@/lib/integrations/openmaus/control";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/**
+ * Company snapshot for the OpenMaus/atheniq-mcp bridge (`GET /api/company`).
+ * Accepts the OpenMaus control bearer or an owner session cookie.
+ */
+export async function GET(request: Request) {
+  try {
+    const session = await resolveControlSession(request);
+    return ok({
+      snapshot: {
+        company: session.company,
+        owner: session.owner,
+        employees: listEmployees(session.company.id),
+        departments: listDepartments(session.company.id),
+      },
+    });
+  } catch (error) {
+    return unexpected(error);
+  }
+}
 
 export async function POST(request: Request) {
   try {

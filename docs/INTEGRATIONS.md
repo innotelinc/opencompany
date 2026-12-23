@@ -100,6 +100,7 @@ The bearer token acts as the owner with root authority. The tools are:
 | `opencompany_company` | Update the company profile, halt or resume |
 | `opencompany_knowledge` | List, create, update or delete knowledge |
 | `opencompany_routine` | List, create, pause, resume, run now or delete routines (control actions: `routines.list`, `routines.create`, `routines.pause`, `routines.resume`, `routines.run_now`, `routines.delete`) |
+| `opencompany_atheniq` | Read the AthenIQ Institute snapshot or apply any allow-listed AthenIQ action (courses, applications, students, enrollments, site, sync, design brief) |
 | `opencompany_root` | Ensure the root grant, read its status, or run a host shell command |
 | `openmaus` | Health, list bots, send a message to an OpenMausBot bot |
 | `opencompany_control` | Call any dotted control action directly |
@@ -120,6 +121,63 @@ the OpenMaus backend or a control token is configured) creates or updates the
 The emergency stop and employee pause still win over root. The owner can revoke
 the grant with `OPENCOMPANY_OPENMAUS_ROOT=0` or
 `POST /api/openmaus/control {"action":"computers.autonomy","employeeId":"...","mode":"guarded"}`.
+
+## 1c. AthenIQ Institute: managed by OpenMaus, run by staff bots
+
+AthenIQ is managed through its `atheniq-mcp` bridge. The bridge holds the
+institution admin token and exposes one snapshot read and an allow-listed
+action surface; OpenCompany never holds the institution token itself.
+
+```bash
+ATHENIQ_MCP_URL=http://192.168.1.52:8811   # base URL, without /mcp or /atheniq
+ATHENIQ_MCP_TOKEN=<same bearer as atheniq-mcp>
+OPENCOMPANY_ATHENIQ_TIMEOUT_MS=30000
+OPENCOMPANY_ATHENIQ_STAFF=1                # default when the bridge is configured
+```
+
+When the bridge URL and bearer are set, seed and worker start both run an
+idempotent AthenIQ setup (`npm run atheniq:staff` does the same on demand):
+
+- creates the **AthenIQ Institute** department and the staff employee records —
+  Provost, Registrar, Admissions Director, Dean of Faculty, Student Services
+  Director and Compliance Officer — all pinned to `backend: "openmaus"` with
+  `yolo` computer autonomy and a company knowledge charter;
+- gives each office a recurring `AthenIQ:` operations routine (4–24 hours, due
+  immediately for the first baseline pass) while keeping the owner's pause,
+  termination, routine-disable and routine-delete controls intact; a fired
+  office stays fired and owner edits to staff or routines are not reset on a
+  worker restart;
+- links each office to an existing OpenMausBot staff bot by exact name or title
+  (for example `Registrar`, `Admissions Director`, or the bot titled
+  `Dean of Faculty`) and stores the binding as company policy; an office with no
+  matching bot gets a new bot named for the office.
+
+`AthenIQ:` tasks are operations tasks, not document tasks. The OpenMaus backend
+prompts the bot to call the `opencompany_atheniq` MCP tool, and the orchestrator
+completes the task only after a fresh AthenIQ snapshot answers from the bridge —
+no file deliverable is needed and no human review is queued. The employee's
+reply is stored as the narrative report, and every pass records an
+`atheniq.operation` activity event with the snapshot summary. The owner's
+emergency stop, employee pause and run cancellation still stop all work.
+
+The `opencompany_atheniq` tool (also available as control actions
+`atheniq.status`, `atheniq.act` and `atheniq.staff`) supports:
+
+| Action | Purpose |
+|---|---|
+| `status` | Whole institute snapshot: institution, site, catalog, sync, courses, applications, students, enrollments, capabilities |
+| `site_update` | Announcement, hero and admissions contact copy |
+| `course_create`, `course_update`, `course_status`, `course_delete`, `course_sync` | Catalog records and catalog/LMS sync |
+| `application_decide` | Admit or deny an application |
+| `student_register`, `student_reset` | Register a student in a published course; reset a student password |
+| `enrollment_complete` | Complete a registration with a grade |
+| `lms_courses`, `lms_course_create`, `lms_course_update`, `lms_enrol` | Read the LMS catalog; Open edX authoring returns Studio guidance |
+| `design_brief` | Assign a public-site task to the design employee through `/api/company/action` |
+
+For `design_brief`, set `OPENCO_MCP_URL=https://opencompany.innotel.site/api`
+and `OPENCO_MCP_TOKEN=<OPENMAUS_CONTROL_TOKEN>` on `atheniq-mcp`. OpenCompany
+exposes `GET /api/company` (snapshot) and `POST /api/company/action`
+(`assign_task`) for that bridge with the control bearer or an owner session.
 
 ## 2. Voice: Telno Echo, Deepgram Aura-2 or a local server
 

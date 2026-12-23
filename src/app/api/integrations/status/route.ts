@@ -4,6 +4,7 @@ import { fail } from "@/lib/api";
 import { openMausStatus } from "@/lib/integrations/openmaus";
 import { voiceStatus } from "@/lib/integrations/voice";
 import { desktopStatus } from "@/lib/integrations/desktop";
+import { atheniqStatus } from "@/lib/integrations/atheniq";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     openmaus: openMausStatus(),
+    atheniq: atheniqStatus(),
     voice: voiceStatus(),
     desktop: desktopStatus(),
   });

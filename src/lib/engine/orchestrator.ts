@@ -65,6 +65,7 @@ import { ALL_CHECKS, checksPassed, runChecks } from "@/lib/engine/checks";
 import { DeterministicBackend } from "@/lib/engine/adapters/deterministic";
 import { LlmBackend, ProviderAuthError, ProviderUnavailableError, RunStoppedError } from "@/lib/engine/adapters/llm";
 import { OpenMausBackend } from "@/lib/integrations/openmaus";
+import { atheniqSnapshot, isAtheniqTask } from "@/lib/integrations/atheniq";
 import { approvedExternalActions, executeExternalAction, recoverStaleExternalActions } from "@/lib/engine/external";
 import { deploymentTargetLabel } from "@/lib/engine/deploy-target";
 import { planDeployDecision } from "@/lib/engine/deploy-decision";
@@ -1122,6 +1123,12 @@ async function handleWork(input: {
     await recordAvailabilityWatch({ companyId, task, employee, outcome, run, result });
     return;
   }
+  // AthenIQ operations run on the institute through the bridge. Their proof is
+  // a fresh live snapshot, not a file in the employee workspace.
+  if (isAtheniqTask(task)) {
+    await recordAtheniqOperation({ companyId, task, employee, outcome, run, result });
+    return;
+  }
   // Public-site passes must update the one canonical site that /site serves,
   // not a new model-named deliverable each hour. The reviewed React source in
   // src/lib/public-site is the source of truth: server-rendered source files
@@ -1365,6 +1372,51 @@ async function recordAvailabilityWatch(input: {
     taskId: task.id,
     projectId: task.projectId,
     payload: { probe, checks: [check] },
+  });
+}
+
+/**
+ * Record an AthenIQ operations pass. The server verifies the institute bridge
+ * after the employee's turn and completes the task only when the live snapshot
+ * answers; the employee's reply is stored as the narrative report.
+ */
+async function recordAtheniqOperation(input: {
+  companyId: string;
+  task: Task;
+  employee: Employee;
+  outcome: AgentRunResult;
+  run: TaskRun;
+  result: TickResult;
+}): Promise<void> {
+  const { companyId, task, employee, outcome, run, result } = input;
+  const snapshot = await atheniqSnapshot();
+  const report = outcome.summary.trim();
+  const summaryText = snapshot.summary
+    ? JSON.stringify(snapshot.summary)
+    : `${snapshot.applications?.length ?? 0} application(s), ${snapshot.students?.length ?? 0} student(s), ${snapshot.courses?.length ?? 0} course(s)`;
+  recordRunEvent({
+    companyId,
+    runId: run.id,
+    taskId: task.id,
+    employeeId: employee.id,
+    type: "observation",
+    message: `AthenIQ verified at ${snapshot.at ?? "unknown time"}: ${summaryText}${report ? ` — ${report}` : ""}`,
+    payload: { at: snapshot.at ?? null, summary: snapshot.summary ?? null, report },
+  });
+  updateTask(companyId, task.id, { status: "completed", blockedReason: null });
+  result.completed.push(task.id);
+  recordActivity({
+    companyId,
+    actorType: "system",
+    type: "atheniq.operation",
+    summary: `AthenIQ operation "${task.title}" by ${employee.name} verified against the live institute snapshot: ${summaryText}.`,
+    taskId: task.id,
+    projectId: task.projectId,
+    payload: {
+      at: snapshot.at ?? null,
+      summary: snapshot.summary ?? null,
+      report: report.slice(0, 1_000),
+    },
   });
 }
 

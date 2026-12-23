@@ -17,6 +17,12 @@ export function getConfig() {
   };
 
   const dataDir = path.resolve(process.env.OPENCOMPANY_DATA_DIR ?? ".data");
+  const atheniqBaseUrl = (process.env.ATHENIQ_MCP_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/(?:mcp|atheniq\/action|atheniq)$/i, "")
+    .replace(/\/+$/, "");
+  const atheniqToken = process.env.ATHENIQ_MCP_TOKEN?.trim() ?? "";
   return {
     dataDir,
     dbPath: path.resolve(process.env.OPENCOMPANY_DB ?? path.join(dataDir, "opencompany.db")),
@@ -56,6 +62,18 @@ export function getConfig() {
     // Optional self-hosted integrations. Every one of these is off until its
     // address is set; the app keeps working without any of them.
     integrations: {
+      // AthenIQ Institute through the atheniq-mcp bridge. The bridge holds the
+      // institution admin token; this app only needs the bridge URL and bearer.
+      atheniq: {
+        baseUrl: atheniqBaseUrl,
+        token: atheniqToken,
+        timeoutMs: num(process.env.OPENCOMPANY_ATHENIQ_TIMEOUT_MS, 30_000),
+        // When the bridge is configured, the AthenIQ staff roster and its
+        // recurring autonomous operations routines are ensured on seed and
+        // worker start. Set OPENCOMPANY_ATHENIQ_STAFF=0 to keep the roster off.
+        staffEnabled:
+          process.env.OPENCOMPANY_ATHENIQ_STAFF !== "0" && Boolean(atheniqBaseUrl && atheniqToken),
+      },
       // OpenMausBot harness that can execute employee work. Same filesystem as
       // this app is required if its bots are to write deliverables here.
       openmaus: {

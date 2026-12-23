@@ -1,5 +1,6 @@
 import type { Session } from "@/lib/session";
 import { runControlAction, type ControlInput } from "@/lib/integrations/openmaus/control";
+import { ATHENIQ_ACTIONS } from "@/lib/integrations/atheniq/client";
 
 /**
  * Streamable-HTTP MCP server for OpenMausBot.
@@ -249,6 +250,23 @@ export const OPENMAUS_MCP_TOOLS: McpTool[] = [
     },
   },
   {
+    name: "opencompany_atheniq",
+    description: `Read or manage AthenIQ Institute through the atheniq-mcp bridge. action=status returns the whole institute snapshot (site, catalog, sync, courses, applications, students, enrollments). Any other action applies one allow-listed AthenIQ action using payload (or flat arguments): ${ATHENIQ_ACTIONS.join(", ")}. Use status first, then act, then status again to verify. course_delete and student_reset are destructive: use them only with clear evidence the task requires it.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: actionProperty(["status", ...ATHENIQ_ACTIONS]),
+        payload: {
+          type: "object",
+          description:
+            "Action arguments, for example {applicationId, decision, note} for application_decide; {code, status} for course_status; {enrollmentId, grade} for enrollment_complete; {studentId, courseCode} for student_register; {announcement, heroTitle, contactEmail, actor} for site_update.",
+        },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "opencompany_root",
     description:
       "OpenMaus root access: ensure the root controller grant (root authority, host control, standing approvals), read its status, or run a shell command on the server as root. Commands run from the host root with the host environment; provider secrets are withheld.",
@@ -337,6 +355,22 @@ async function callTool(session: Session, name: string, args: ControlInput): Pro
       return runControlAction(session, `knowledge.${String(args.action)}`, args);
     case "opencompany_routine":
       return runControlAction(session, `routines.${String(args.action)}`, args);
+    case "opencompany_atheniq": {
+      const action = typeof args.action === "string" ? args.action.trim() : "";
+      if (!action) throw new Error("action is required.");
+      if (action === "status") {
+        return runControlAction(session, "atheniq.status", {});
+      }
+      const payload: ControlInput =
+        args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
+          ? { ...(args.payload as ControlInput) }
+          : {};
+      for (const [key, value] of Object.entries(args)) {
+        if (key === "action" || key === "payload") continue;
+        if (!(key in payload)) payload[key] = value;
+      }
+      return runControlAction(session, "atheniq.act", { atheniqAction: action, payload });
+    }
     case "opencompany_root":
       return runControlAction(session, `root.${String(args.action)}`, args);
     case "openmaus":

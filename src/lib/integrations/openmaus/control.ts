@@ -66,6 +66,13 @@ import { workerStatus } from "@/lib/domain/ops";
 import { deletePolicy as removePolicy, setPolicy } from "@/lib/domain/repo";
 import { openMausStatus, openMausClient } from "@/lib/integrations/openmaus";
 import { ensureOpenMausRoot, openMausRootStatus, runOpenMausHostCommand } from "@/lib/integrations/openmaus/controller";
+import {
+  atheniqAct,
+  atheniqConfigured,
+  atheniqSnapshot,
+  atheniqStatus,
+} from "@/lib/integrations/atheniq";
+import { ensureAthenIQStaffBots } from "@/lib/integrations/atheniq/staff";
 
 export type ControlInput = Record<string, unknown>;
 
@@ -186,6 +193,7 @@ export function openMausControlStatus(session: Session) {
       mcpUrl: `${getConfig().integrations.openmaus.publicUrl}/api/mcp`,
       controller,
     },
+    atheniq: atheniqStatus(),
     counts: {
       employees: employees.length,
       tasks: tasks.length,
@@ -806,6 +814,42 @@ export async function runControlAction(
       const command = text(input, "command");
       if (!command) throw new Error("command is required.");
       return runOpenMausHostCommand(companyId, command, { timeoutMs: num(input, "timeoutMs") });
+    }
+
+    case "atheniq.status": {
+      if (!atheniqConfigured()) {
+        throw new Error("AthenIQ bridge must be configured. Set ATHENIQ_MCP_URL and ATHENIQ_MCP_TOKEN.");
+      }
+      const snapshot = await atheniqSnapshot();
+      return { atheniq: atheniqStatus(), snapshot: snapshot as unknown as Record<string, unknown> };
+    }
+
+    case "atheniq.act": {
+      const atheniqAction =
+        text(input, "atheniqAction") ?? text(input, "atheniq_action") ?? text(input, "act");
+      if (!atheniqAction) {
+        throw new Error("atheniqAction is required (for example site_update, course_sync or application_decide).");
+      }
+      const payload: ControlInput = { ...record(input, "payload") };
+      for (const [key, value] of Object.entries(input)) {
+        if (["atheniqAction", "atheniq_action", "act", "payload", "action"].includes(key)) continue;
+        if (!(key in payload)) payload[key] = value;
+      }
+      const receipt = await atheniqAct(atheniqAction, payload);
+      recordActivity({
+        companyId,
+        actorType: "human",
+        actorId,
+        type: "atheniq.action",
+        summary: `OpenMaus ran AthenIQ action ${atheniqAction}.`,
+        payload: { action: atheniqAction },
+      });
+      return receipt;
+    }
+
+    case "atheniq.staff": {
+      const result = await ensureAthenIQStaffBots(companyId, actorId);
+      return result as unknown as Record<string, unknown>;
     }
 
     case "openmaus.health":
