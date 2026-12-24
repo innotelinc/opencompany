@@ -2,19 +2,21 @@
 /**
  * Live smoke check for the AthenIQ staff bots.
  *
- * Runs against the deployed OpenCompany app (not a local build): it checks the
- * AthenIQ bridge snapshot, reads the staff roster and confirms every active
- * AthenIQ staff bot is already on the live gateway model without repairing it,
- * triggers one enabled AthenIQ staff routine through OpenMausBot, waits for the
- * task to finish, and verifies that the run recorded an `atheniq.operation`
- * activity event with a real bot report.
+ * Runs against the deployed OpenCompany app (not a local build): preflight
+ * (public health with a fresh worker heartbeat, AthenIQ bridge snapshot, staff
+ * roster, every active staff bot already on the live gateway model without
+ * repairing it), then trigger one enabled AthenIQ staff routine through
+ * OpenMausBot when a routine is idle. It passes only when a verified
+ * `atheniq.operation` activity event with a real bot report was recorded at or
+ * after ATHENIQ_SMOKE_SINCE (ISO time; the workflow sets it when the post-deploy
+ * step starts, so the event came from the new container's worker) or, without
+ * it, after this check started. The worker runs one task at a time: when every
+ * routine is busy, or a backlog holds the triggered task behind older tasks, a
+ * verified operation from another staff routine counts.
  *
  * With ATHENIQ_SMOKE_PREFLIGHT_ONLY=1 it stops after the read-only preflight
  * (health, bridge snapshot, roster, bot models), which is the fast gate before
- * a deploy. When every enabled routine already has an open pass, the full check
- * verifies a completed staff operation instead of failing: with
- * ATHENIQ_SMOKE_SINCE (ISO time, set after the deploy) it waits for an event
- * recorded at or after that time; without it, the latest recent event is used.
+ * a deploy.
  *
  * Required: OPENMAUS_CONTROL_TOKEN (same bearer as /api/openmaus/control).
  * Optional: OPENCOMPANY_URL, ATHENIQ_SMOKE_ROUTINE, ATHENIQ_SMOKE_TIMEOUT_MS,
@@ -27,11 +29,8 @@ import {
   DEFAULT_RUN_TIMEOUT_MS,
   DEFAULT_START_TIMEOUT_MS,
   createControlClient,
-  modelLabel,
   preflightWithRetry,
-  runAtheniqCycleWithHealthRetry,
-  verifyRecentOperation,
-  waitForFreshOperation,
+  runAtheniqSmokeWithHealthRetry,
 } from "./atheniq-live-lib.mjs";
 
 const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
@@ -65,56 +64,32 @@ async function main() {
     console.log("AthenIQ live preflight passed: " + JSON.stringify({ ok: true, preflight: true, staff: staff.length }));
     return;
   }
-  const result = await runAtheniqCycleWithHealthRetry(client, {
+  const since = SINCE ? Date.parse(SINCE) : Date.now();
+  if (SINCE && !Number.isFinite(since)) assert.fail(`ATHENIQ_SMOKE_SINCE is not a valid timestamp: ${SINCE}`);
+  const result = await runAtheniqSmokeWithHealthRetry(client, {
     preferredRoutine: PREFERRED_ROUTINE,
     startTimeoutMs: START_TIMEOUT_MS,
     runTimeoutMs: RUN_TIMEOUT_MS,
     pollMs: POLL_MS,
+    since,
   });
-  if (result.status === "skipped" && result.code === "busy") {
-    console.log(`${result.reason} Verifying a completed AthenIQ staff operation instead.`);
-    const since = SINCE ? Date.parse(SINCE) : NaN;
-    if (SINCE && !Number.isFinite(since)) assert.fail(`ATHENIQ_SMOKE_SINCE is not a valid timestamp: ${SINCE}`);
-    const budgetMs = START_TIMEOUT_MS + RUN_TIMEOUT_MS;
-    const verification = SINCE
-      ? await waitForFreshOperation(client, { since, deadline: Date.now() + budgetMs, pollMs: POLL_MS })
-      : await verifyRecentOperation(client);
-    if (!verification) {
-      assert.fail(
-        `All AthenIQ staff routines are busy and no completed operation was recorded after ${SINCE} within ${Math.round(budgetMs / 60_000)} min.`,
-      );
-    }
-    const { event, ageMs } = verification;
-    console.log(
-      "AthenIQ live smoke passed: " +
-        JSON.stringify({
-          ok: true,
-          busy: true,
-          fresh: Boolean(SINCE),
-          activityId: event.id,
-          taskId: event.taskId,
-          ageMinutes: Math.round(ageMs / 60_000),
-          courses: event.payload.summary.courses,
-          programs: event.payload.summary.programs,
-        }),
-    );
-    return;
-  }
   if (result.status !== "ran") {
     assert.fail(result.reason ?? `unexpected cycle status: ${result.status}`);
   }
+  const event = result.event;
   console.log(
     "AthenIQ live smoke passed: " +
       JSON.stringify({
         ok: true,
-        routine: result.routine.name,
-        employee: result.member.name,
-        botId: result.member.botId,
-        taskId: result.task.id,
-        activityId: result.event.id,
-        model: modelLabel(result.bot),
-        courses: result.event.payload.summary.courses,
-        programs: result.event.payload.summary.programs,
+        busy: result.busy,
+        triggered: result.triggered,
+        routine: result.routine?.name ?? null,
+        employee: result.member?.name ?? null,
+        taskId: event.taskId,
+        activityId: event.id,
+        ageMinutes: Math.round(result.ageMs / 60_000),
+        courses: event.payload.summary.courses,
+        programs: event.payload.summary.programs,
       }),
   );
 }

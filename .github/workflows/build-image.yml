@@ -161,13 +161,15 @@ jobs:
           if [ -s /tmp/oc-health.json ]; then cat /tmp/oc-health.json; fi
           exit 1
 
-      # Run one real AthenIQ staff routine through OpenMausBot on the new
-      # container and require a verified atheniq.operation activity event. This
-      # catches a staff bot that fell back to a model that rejects the MCP
-      # context, an unreachable AthenIQ bridge, or a silent OpenMausBot turn
-      # before the workflow is green. When every enabled routine already has an
-      # open pass, it waits for an operation recorded after this step starts
-      # (the new container is live by then) and verifies that fresh event.
+      # Verify the new container's AthenIQ staff path end to end: preflight,
+      # trigger an idle routine when one exists, and require a verified
+      # atheniq.operation activity event recorded after this step starts (the
+      # new container is live by then). This catches a staff bot that fell back
+      # to a model that rejects the MCP context, an unreachable AthenIQ bridge,
+      # or a silent OpenMausBot turn before the workflow is green. The worker
+      # runs one task at a time, so when every routine is busy or a backlog
+      # holds the triggered task behind older tasks, a verified operation from
+      # another staff routine is accepted instead.
       - name: Smoke check AthenIQ staff routine
         if: github.ref == 'refs/heads/main'
         timeout-minutes: 80

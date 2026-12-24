@@ -8,8 +8,9 @@
  * roster and live model checks), the routine run (idle selection, run_now
  * trigger, task creation wait, task completion wait), the completion guards
  * (atheniq.operation event with a real bot report and snapshot verification),
- * the busy fallback (verifyRecentOperation / waitForFreshOperation) and the
- * boot-window retry (preflightWithRetry / runAtheniqCycleWithHealthRetry).
+ * the fresh-evidence wait (waitForFreshOperation), the live smoke check
+ * (runAtheniqSmoke) and the boot-window retry (preflightWithRetry,
+ * runAtheniqCycleWithHealthRetry, runAtheniqSmokeWithHealthRetry).
  */
 import assert from "node:assert/strict";
 
@@ -31,14 +32,13 @@ export const LIVE_GATEWAY_INSTANCE = "openaiCompat";
 // OPENCOMPANY_RUN_TIMEOUT_SECONDS=600 is shorter than an AthenIQ turn
 // (10-18 minutes). Creation gets 30 minutes; creation plus completion share
 // 70 minutes from the run_now trigger. The workflow smoke steps allow 80 min.
+// The worker runs one task at a time, so a backlog can hold a task behind older
+// ones; the smoke check therefore verifies any fresh completed operation, not
+// only the task it triggered.
 export const DEFAULT_START_TIMEOUT_MS = 1_800_000; // 30m
 export const DEFAULT_RUN_TIMEOUT_MS = 2_400_000; // 40m
 const DEFAULT_PREFERRED_ROUTINE = "AthenIQ: admissions decisions sweep";
 const DEFAULT_POLL_MS = 5_000;
-// When every enabled routine already has an open pass the smoke cannot trigger
-// a new run, so it verifies the latest completed operation instead; it must be
-// recent enough to show the bridge still works.
-export const RECENT_OPERATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 // A routine pass is settled in these statuses.
 const TERMINAL_TASK_STATUSES = ["completed", "failed", "blocked", "cancelled"];
 // The engine's openRoutinePass guard counts these statuses as an open pass.
@@ -337,31 +337,10 @@ function newestOperationEvent(operation) {
 }
 
 /**
- * Busy fallback for manual smoke runs: when every enabled routine already has
- * an open pass, no new run can be triggered, so verify the most recent completed
- * staff operation instead (read-only). The newest atheniq.operation event must
- * pass the same report and snapshot guards and must be recent.
- */
-export async function verifyRecentOperation(client, options = {}) {
-  const now = options.now ?? Date.now;
-  const maxAgeMs = options.maxAgeMs ?? RECENT_OPERATION_MAX_AGE_MS;
-  const operation = await client.control("activity.list", { type: "atheniq.operation", limit: 20 });
-  const newest = newestOperationEvent(operation);
-  assert.ok(newest, "no completed AthenIQ operation event was recorded");
-  assertOperationEvent(newest, newest.taskId ?? "unknown");
-  const ageMs = now() - Date.parse(newest.createdAt ?? "");
-  assert.ok(
-    Number.isFinite(ageMs) && ageMs <= maxAgeMs,
-    `the latest completed AthenIQ operation is older than ${Math.round(maxAgeMs / 60_000)} min`,
-  );
-  return { event: newest, ageMs };
-}
-
-/**
- * Busy fallback with fresh evidence: wait until an atheniq.operation event is
- * recorded at or after `since` (epoch ms), polling until `deadline`. After a
- * deploy the new container is already live, so an event recorded after that
- * point was produced by the new worker. Returns null when the deadline passes.
+ * Wait for fresh evidence: an atheniq.operation event recorded at or after
+ * `since` (epoch ms) that passes the report and snapshot guards, polling until
+ * `deadline`. After a deploy the new container is already live, so an event
+ * recorded after `since` was produced by its worker. Returns null on timeout.
  */
 export async function waitForFreshOperation(client, options = {}) {
   const since = options.since;
@@ -382,10 +361,20 @@ export async function waitForFreshOperation(client, options = {}) {
   }
 }
 
-export async function runAtheniqCycle(client, options = {}) {
+function formatWaitBudget(ms) {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes >= 1) return `${minutes} min`;
+  return `${Math.max(1, Math.round(ms / 1000))}s`;
+}
+
+/**
+ * Start one cycle: preflight, pick an idle routine, trigger run_now and wait
+ * for the new task. Returns { status: "skipped", code, reason } or
+ * { status: "started", routine, member, task, runStartedAt }.
+ */
+async function triggerAtheniqCycle(client, options = {}) {
   const preferredRoutine = options.preferredRoutine ?? DEFAULT_PREFERRED_ROUTINE;
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
-  const runTimeoutMs = options.runTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
   const sleepFn = options.sleep ?? sleep;
   const now = options.now ?? Date.now;
@@ -424,6 +413,18 @@ export async function runAtheniqCycle(client, options = {}) {
   });
   assert.ok(task, `routine ${routine.name}: a new task was created within ${Math.round(startTimeoutMs / 1000)}s`);
   log(`Task ${task.id} created for ${routine.name} on bot ${member.botName} (${member.botId}).`);
+  return { status: "started", routine, member, task, runStartedAt };
+}
+
+/** Wait for a started task to complete and verify its operation event and bot model. */
+async function finishAtheniqCycle(client, started, options = {}) {
+  const { routine, member, task, runStartedAt } = started;
+  const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
+  const runTimeoutMs = options.runTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const sleepFn = options.sleep ?? sleep;
+  const now = options.now ?? Date.now;
+  const log = options.log ?? console.log;
 
   const latest = await waitForTaskEnd(client, {
     task,
@@ -451,6 +452,76 @@ export async function runAtheniqCycle(client, options = {}) {
   assertLiveModel(member, botAfter, "post-run");
 
   return { status: "ran", routine, member, task, event, bot: botAfter };
+}
+
+/** One routine cycle for the scheduler: trigger an idle routine and wait for it to finish. */
+export async function runAtheniqCycle(client, options = {}) {
+  const started = await triggerAtheniqCycle(client, options);
+  if (started.status === "skipped") return started;
+  return finishAtheniqCycle(client, started, options);
+}
+
+/**
+ * Full live smoke check: preflight, trigger an idle routine when one exists,
+ * then require fresh verified evidence that the AthenIQ staff path works on the
+ * running container: an atheniq.operation event recorded at or after `since`
+ * (epoch ms) that passes the report and snapshot guards.
+ *
+ * The event does not have to belong to the triggered task. The worker runs one
+ * task at a time, so when every routine is busy, or when a backlog holds the
+ * triggered task behind older tasks, another routine's task can complete first.
+ * That event proves the same path: a staff bot turn on the live gateway, the
+ * AthenIQ bridge, and a verified institute snapshot. Returns { status: "ran",
+ * busy, triggered, routine, member, task, bot, event, ageMs } or a skipped result.
+ */
+export async function runAtheniqSmoke(client, options = {}) {
+  const now = options.now ?? Date.now;
+  const sleepFn = options.sleep ?? sleep;
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
+  const runTimeoutMs = options.runTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
+  const log = options.log ?? console.log;
+  const begin = now();
+  const since = options.since ?? begin;
+  assert.ok(Number.isFinite(since), "runAtheniqSmoke needs a valid since timestamp");
+  const deadline = begin + startTimeoutMs + runTimeoutMs;
+
+  const started = await triggerAtheniqCycle(client, options);
+  if (started.status === "skipped" && started.code !== "busy") return started;
+  if (started.status === "skipped") {
+    log(`${started.reason} Waiting for a completed AthenIQ staff operation instead.`);
+  }
+
+  const evidence = await waitForFreshOperation(client, { since, deadline, pollMs, sleep: sleepFn, now });
+  if (!evidence) {
+    const budget = formatWaitBudget(deadline - begin);
+    let detail = "";
+    if (started.status === "started") {
+      const latest = (await listTasks(client)).find((candidate) => candidate.id === started.task.id);
+      detail = `; the triggered task ${started.task.id} is ${latest?.status ?? "missing"}`;
+    }
+    assert.fail(`no AthenIQ staff operation was verified after ${new Date(since).toISOString()} within ${budget}${detail}`);
+  }
+
+  let bot = null;
+  if (started.status === "started") {
+    // Post-run check: the member's bot still exists on the live gateway model.
+    const botsAfter = (await client.control("openmaus.bots")).bots ?? [];
+    bot = botsAfter.find((candidate) => candidate.id === started.member.botId) ?? null;
+    assertLiveModel(started.member, bot, "post-run");
+  }
+  const { event, ageMs } = evidence;
+  return {
+    status: "ran",
+    busy: started.status === "skipped",
+    triggered: started.status === "started" && event.taskId === started.task.id,
+    routine: started.status === "started" ? started.routine : null,
+    member: started.status === "started" ? started.member : null,
+    task: started.status === "started" ? started.task : null,
+    bot,
+    event,
+    ageMs,
+  };
 }
 
 /**
@@ -484,4 +555,8 @@ export async function preflightWithRetry(client, options = {}) {
 
 export async function runAtheniqCycleWithHealthRetry(client, options = {}) {
   return withBootWindowRetry(() => runAtheniqCycle(client, options), options);
+}
+
+export async function runAtheniqSmokeWithHealthRetry(client, options = {}) {
+  return withBootWindowRetry(() => runAtheniqSmoke(client, options), options);
 }

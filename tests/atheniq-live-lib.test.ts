@@ -14,7 +14,7 @@ import {
   preflight,
   runAtheniqCycle,
   runAtheniqCycleWithHealthRetry,
-  verifyRecentOperation,
+  runAtheniqSmoke,
   waitForFreshOperation,
 } from "../scripts/atheniq-live-lib.mjs";
 
@@ -494,8 +494,26 @@ test("the smoke script verifies a fresh operation when every routine is busy", (
     const { code, output } = await runSmoke(app, { ATHENIQ_SMOKE_SINCE: "2026-12-23T23:59:00.000Z" });
     assert.equal(code, 0, output);
     assert.match(output, /"busy":true/);
-    assert.match(output, /"fresh":true/);
+    assert.match(output, /"triggered":false/);
     assert.ok(!app.requests.includes("routines.run_now"), "a busy cycle must not trigger a routine");
+  }));
+
+test("the smoke script accepts a fresh operation from another staff task when the triggered task waits", () =>
+  withMock(async (app) => {
+    app.state.taskCompletesAfterMs = 1_000_000;
+    const fresh = {
+      ...operationEvent(),
+      id: "act_other",
+      taskId: "task_other",
+      createdAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    app.handlers["activity.list"] = () => json({ ok: true, activities: [fresh] });
+    const { code, output } = await runSmoke(app, {});
+    assert.equal(code, 0, output);
+    assert.match(output, /"busy":false/);
+    assert.match(output, /"triggered":false/);
+    assert.match(output, /"activityId":"act_other"/);
+    assert.ok(app.requests.includes("routines.run_now"));
   }));
 
 test("the smoke script fails when no operation is recorded after ATHENIQ_SMOKE_SINCE", () =>
@@ -506,37 +524,74 @@ test("the smoke script fails when no operation is recorded after ATHENIQ_SMOKE_S
     ];
     const { code, output } = await runSmoke(app, { ATHENIQ_SMOKE_SINCE: "2026-12-24T06:00:00.000Z" });
     assert.notEqual(code, 0);
-    assert.match(output, /no completed operation was recorded after 2026-12-24T06:00:00\.000Z/);
+    assert.match(output, /no AthenIQ staff operation was verified after 2026-12-24T06:00:00\.000Z within 1s/);
     assert.ok(!app.requests.includes("routines.run_now"));
   }));
 
-test("verifyRecentOperation accepts the newest completed operation event", () =>
-  withMock(async (app) => {
-    const result = (await verifyRecentOperation(clientFor(app), {
-      now: () => Date.parse("2026-12-24T00:30:00.000Z"),
-      maxAgeMs: 3_600_000,
+test("runAtheniqSmoke accepts the triggered task's own verified operation", () =>
+  withMock(async (app, clock) => {
+    const result = (await runAtheniqSmoke(clientFor(app), {
+      ...options(clock),
+      since: Date.parse("2026-12-23T23:00:00.000Z"),
     })) as Rec;
+    assert.equal(result.status, "ran");
+    assert.equal(result.busy, false);
+    assert.equal(result.triggered, true);
+    assert.equal(result.routine.name, PREFERRED);
     assert.equal(result.event.id, "act_1");
-    assert.equal(result.ageMs, 30 * 60_000);
-    assert.deepEqual(app.requests, ["activity.list"]);
+    assert.deepEqual(app.state.runRequests, ["rtn_admit"]);
   }));
 
-test("verifyRecentOperation rejects a stale, placeholder or missing operation event", () =>
-  withMock(async (app) => {
-    await assert.rejects(
-      verifyRecentOperation(clientFor(app), { now: () => Date.parse("2026-12-24T07:00:00.000Z"), maxAgeMs: 3_600_000 }),
-      /older than 60 min/,
-    );
+test("runAtheniqSmoke accepts a fresh operation from another staff task when the triggered task waits", () =>
+  withMock(async (app, clock) => {
+    app.state.taskCompletesAfterMs = 1_000_000;
+    app.handlers["activity.list"] = () =>
+      json({ ok: true, activities: [{ ...operationEvent(), id: "act_other", taskId: "task_other" }] });
+    const result = (await runAtheniqSmoke(clientFor(app), {
+      ...options(clock),
+      since: Date.parse("2026-12-23T23:00:00.000Z"),
+    })) as Rec;
+    assert.equal(result.status, "ran");
+    assert.equal(result.busy, false);
+    assert.equal(result.triggered, false);
+    assert.equal(result.task.id, "task_1");
+    assert.equal(result.event.id, "act_other");
+    assert.deepEqual(app.state.runRequests, ["rtn_admit"]);
+  }));
+
+test("runAtheniqSmoke waits for a fresh operation without triggering when every routine is busy", () =>
+  withMock(async (app, clock) => {
+    app.state.extraTasks = [
+      { id: "task_a", title: PREFERRED, assigneeId: "emp_1", status: "pending" },
+      { id: "task_b", title: FALLBACK, assigneeId: "emp_1", status: "pending" },
+    ];
+    const result = (await runAtheniqSmoke(clientFor(app), {
+      ...options(clock),
+      since: Date.parse("2026-12-23T23:00:00.000Z"),
+    })) as Rec;
+    assert.equal(result.status, "ran");
+    assert.equal(result.busy, true);
+    assert.equal(result.routine, null);
+    assert.equal(result.event.id, "act_1");
+    assert.deepEqual(app.state.runRequests, []);
+  }));
+
+test("runAtheniqSmoke rejects a placeholder report and fails when no fresh operation appears", () =>
+  withMock(async (app, clock) => {
+    app.state.extraTasks = [
+      { id: "task_a", title: PREFERRED, assigneeId: "emp_1", status: "pending" },
+      { id: "task_b", title: FALLBACK, assigneeId: "emp_1", status: "pending" },
+    ];
     const base = operationEvent();
     app.state.activity = { ...base, payload: { ...base.payload, report: "AthenIQ operation finished." } };
     await assert.rejects(
-      verifyRecentOperation(clientFor(app), { now: () => Date.parse("2026-12-24T00:10:00.000Z") }),
+      runAtheniqSmoke(clientFor(app), { ...options(clock), since: Date.parse("2026-12-23T23:00:00.000Z") }),
       /the report is not a placeholder/,
     );
-    app.handlers["activity.list"] = () => json({ ok: true, activities: [] });
+    app.state.activity = null;
     await assert.rejects(
-      verifyRecentOperation(clientFor(app), { now: () => Date.parse("2026-12-24T00:10:00.000Z") }),
-      /no completed AthenIQ operation event/,
+      runAtheniqSmoke(clientFor(app), { ...options(clock), since: Date.parse("2026-12-24T06:00:00.000Z") }),
+      /no AthenIQ staff operation was verified after 2026-12-24T06:00:00\.000Z within 10s/,
     );
   }));
 
