@@ -49,11 +49,7 @@ function deploymentTarget(): DeploymentTarget {
   const { deployment } = getConfig();
   if (deployment.provider === "coolify") {
     const coolify = coolifyProvider();
-    const publicUrl = (
-      process.env.OPENCO_PUBLIC_URL?.trim() ||
-      getConfig().integrations.openmaus.publicUrl ||
-      "https://opencompany.innotel.site"
-    ).replace(/\/+$/, "");
+    const publicUrl = getConfig().publicUrl;
     const configured = coolifyConfigured(coolify);
     // Coolify owns the running application. An approved deliverable is published
     // as a read-only, expiring share link served by that same application at its

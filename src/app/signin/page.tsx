@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
+import { getBrand } from "@/lib/brand";
 import { getConfig } from "@/lib/config";
 import { getSsoConfig, passwordSigninAllowed, providerHostFromIssuer } from "@/lib/sso";
 import { SignInForm } from "@/components/SignInForm";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Sign in — OPENco.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: getBrand().signInTitle };
+}
 
 /** What each failure on the way back from the identity provider means to a person. */
 const SSO_ERRORS: Record<string, string> = {
@@ -26,7 +27,8 @@ export default async function SignInPage({
 }) {
   const { next, error } = await searchParams;
   const sso = getSsoConfig();
-  const email = getConfig().ownerEmail;
+  const config = getConfig();
+  const email = config.ownerEmail;
   const nextPath = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
   const message = error ? (SSO_ERRORS[error] ?? "The sign-in did not complete. Try again.") : null;
   // Closed by default: only an operator who set OPENCO_PASSWORD_SIGNIN=1 for an outage
@@ -82,7 +84,16 @@ export default async function SignInPage({
             </p>
             <SignInForm defaultEmail={email} nextPath={nextPath} />
             <p className="tiny faint" style={{ marginTop: 14, marginBottom: 0 }}>
-              Set or reset the password on the server with <span className="mono">npm run auth:password -- {email}</span>.
+              {config.crewline.enabled ? (
+                <>
+                  The password is set by <span className="mono">CREWLINE_ADMIN_PASSWORD</span> on the server.
+                </>
+              ) : (
+                <>
+                  Set or reset the password on the server with{" "}
+                  <span className="mono">npm run auth:password -- {email}</span>.
+                </>
+              )}{" "}
               Sessions last 30 days and can be ended from the sidebar.
             </p>
           </>

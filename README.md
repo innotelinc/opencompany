@@ -254,6 +254,28 @@ git push deploy main
 
 The mirror is `/srv/opencompany.git`. On a host that was deployed by copying files, `deploy/install-git-deploy.sh` adopts the directory as a checkout and seeds the mirror from a `git bundle`, because the host has no GitHub credentials of its own.
 
+## Crewline-only mode
+
+Set `CREWLINE_HOST` (for example `opencompany.innotel.tech`) to run the console
+as **Crewline Company OS** inside Crewline. The console then:
+
+- shows Crewline branding, page titles and Company OS text;
+- signs in only with the local owner password — Authentik SSO is off, even when
+  its variables are still set;
+- moves the single owner account to `CREWLINE_ADMIN_EMAIL` (default
+  `owner@crewline.local`) and, when `CREWLINE_ADMIN_PASSWORD` is set, stores its
+  hash on every start (`npm run auth:crewline`, also run by the container
+  entrypoint). A new password signs older sessions out; an unchanged one does
+  not;
+- uses `https://$CREWLINE_HOST` for absolute links unless `OPENCO_PUBLIC_URL` is
+  set, and never falls back to `opencompany.innotel.site`;
+- allows only `CREWLINE_FRAME_ANCESTORS` (for example
+  `https://crewline.innotel.tech`) to frame its pages through
+  `Content-Security-Policy: frame-ancestors`.
+
+`/login` is an alias of `/signin`. Leave `CREWLINE_HOST` unset for the normal
+OPENco. sign-in setup.
+
 ## License
 
 Application code is MIT (see [LICENSE](LICENSE)). Upstream application templates

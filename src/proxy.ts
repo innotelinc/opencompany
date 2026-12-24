@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { frameAncestorsHeader, parseFrameAncestors } from "@/lib/crewline";
 
 /**
  * First gate for every request: does the browser even claim a session, and is a
@@ -49,6 +50,14 @@ function isPublic(pathname: string): boolean {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // In Crewline-only mode only Crewline (and this console itself) may frame
+  // the pages. Without CREWLINE_FRAME_ANCESTORS the console sets no policy, as before.
+  const framePolicy = frameAncestorsHeader(parseFrameAncestors(process.env.CREWLINE_FRAME_ANCESTORS));
+  const pass = () => {
+    const response = NextResponse.next();
+    if (framePolicy) response.headers.set("Content-Security-Policy", framePolicy);
+    return response;
+  };
 
   // Same-origin is checked before anything is treated as public: signing in is a
   // POST too, and it must not be possible to drive it from another site.
@@ -71,6 +80,15 @@ export function proxy(request: NextRequest) {
     }
   }
 
+  // /login is the address people and links use for the sign-in page. It is an
+  // alias of /signin, so a sign-in never lands back on a missing page.
+  if (pathname === "/login") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/signin";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   if (isPublic(pathname)) {
     // A signed-in visitor has no business on the sign-in form.
     if (pathname === "/signin" && request.cookies.get(SESSION_COOKIE)?.value) {
@@ -79,10 +97,10 @@ export function proxy(request: NextRequest) {
       url.search = "";
       return NextResponse.redirect(url);
     }
-    return NextResponse.next();
+    return pass();
   }
 
-  if (request.cookies.get(SESSION_COOKIE)?.value) return NextResponse.next();
+  if (request.cookies.get(SESSION_COOKIE)?.value) return pass();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ ok: false, error: "Sign in to continue." }, { status: 401 });

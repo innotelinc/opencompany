@@ -1,4 +1,5 @@
 import path from "node:path";
+import { crewlineHostFrom, parseFrameAncestors } from "@/lib/crewline";
 
 /**
  * Runtime configuration. Read from the environment on every call so tests and
@@ -23,10 +24,39 @@ export function getConfig() {
     .replace(/\/(?:mcp|atheniq\/action|atheniq)$/i, "")
     .replace(/\/+$/, "");
   const atheniqToken = process.env.ATHENIQ_MCP_TOKEN?.trim() ?? "";
+
+  // Crewline-only mode. Setting CREWLINE_HOST (or CREWLINE_STANDALONE=1) turns
+  // the console into the Crewline Company OS: Crewline branding, local owner
+  // password sign-in with Authentik SSO off, links on the Crewline host, and
+  // only Crewline may frame the pages.
+  const crewlineHost = crewlineHostFrom(process.env.CREWLINE_HOST);
+  const crewlineEnabled = Boolean(crewlineHost) || bool(process.env.CREWLINE_STANDALONE);
+  const crewlineOrigin = crewlineHost ? `https://${crewlineHost}` : "";
+  const crewlineAdminEmail = (
+    process.env.CREWLINE_ADMIN_EMAIL?.trim() || "owner@crewline.local"
+  ).toLowerCase();
+  // Every absolute link (share links, MCP address, sign-out) uses the public
+  // origin. Crewline mode never falls back to the old opencompany.innotel.site host.
+  const publicUrl = (
+    process.env.OPENCO_PUBLIC_URL?.trim() ||
+    crewlineOrigin ||
+    "https://opencompany.innotel.site"
+  ).replace(/\/+$/, "");
   return {
     dataDir,
     dbPath: path.resolve(process.env.OPENCOMPANY_DB ?? path.join(dataDir, "opencompany.db")),
-    ownerEmail: process.env.OPENCOMPANY_OWNER_EMAIL ?? "owner@openco.innotel.tech",
+    ownerEmail: crewlineEnabled
+      ? crewlineAdminEmail
+      : (process.env.OPENCOMPANY_OWNER_EMAIL ?? "owner@openco.innotel.tech"),
+    publicUrl,
+    crewline: {
+      enabled: crewlineEnabled,
+      host: crewlineHost,
+      origin: crewlineOrigin,
+      frameAncestors: parseFrameAncestors(process.env.CREWLINE_FRAME_ANCESTORS),
+      adminEmail: crewlineAdminEmail,
+      adminPassword: process.env.CREWLINE_ADMIN_PASSWORD ?? "",
+    },
     companySlug: process.env.OPENCOMPANY_COMPANY_SLUG ?? "northwind-studio",
     agentBackend: (process.env.OPENCOMPANY_AGENT_BACKEND ?? "deterministic").toLowerCase(),
     model: process.env.OPENCOMPANY_MODEL ?? "gpt-4.1-mini",
@@ -93,7 +123,7 @@ export function getConfig() {
             Boolean((process.env.OPENMAUS_CONTROL_TOKEN ?? process.env.OPENCOMPANY_CONTROL_TOKEN ?? "").trim()) ||
             (process.env.OPENCOMPANY_AGENT_BACKEND ?? "").toLowerCase() === "openmaus"),
         controllerName: process.env.OPENCOMPANY_OPENMAUS_CONTROLLER_NAME?.trim() || "OpenMaus",
-        publicUrl: (process.env.OPENCO_PUBLIC_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, ""),
+        publicUrl,
       },
       // Voice: open-source TTS/STT over OpenAI-compatible HTTP. Speaches serves
       // Kokoro/Piper voices and faster-whisper; Chatterbox serves cloned voices.

@@ -81,6 +81,14 @@ export function seedCompany(options: { reset?: boolean } = {}) {
     });
   }
 
+  // Crewline-only mode seeds the Crewline workspace, not the OPENco. demo brand.
+  const crewline = config.crewline.enabled;
+  const companyName = crewline ? "Crewline" : "OPENco.";
+  const ownerName = crewline ? "Crewline workspace owner" : "Innotel Labs";
+  const mission = crewline
+    ? "Run the company's work with AI employees and never publish or contact anyone without the owner's approval."
+    : "Ship small, careful websites and internal tools for Innotel Labs, and never publish or contact anyone without the owner's approval.";
+
   const companyId = newId("co");
   const now = nowIso();
   const departmentIds = {
@@ -100,8 +108,8 @@ export function seedCompany(options: { reset?: boolean } = {}) {
       .run(
         companyId,
         config.companySlug,
-        "OPENco.",
-        "Ship small, careful websites and internal tools for Innotel Labs, and never publish or contact anyone without the owner's approval.",
+        companyName,
+        mission,
         "Plain language. Real checks before claims. Nothing external without a decision.",
         now,
       );
@@ -109,7 +117,7 @@ export function seedCompany(options: { reset?: boolean } = {}) {
       .prepare(
         "INSERT INTO human_members (id, company_id, name, email, role, authority, created_at) VALUES (?,?,?,?,?,?,?)",
       )
-      .run(newId("hum"), companyId, "Innotel Labs", config.ownerEmail, "Owner & Chair", "owner", now);
+      .run(newId("hum"), companyId, ownerName, config.ownerEmail, "Owner & Chair", "owner", now);
     for (const [key, name] of Object.entries({
       executive: "Executive",
       operations: "Operations",
@@ -256,7 +264,11 @@ export function seedCompany(options: { reset?: boolean } = {}) {
   if (config.integrations.atheniq.staffEnabled) ensureAthenIQInstitute(companyId);
   console.log(`Seeded company "${config.companySlug}" (${companyId}) with ${listEmployees(companyId).length} AI employees.`);
   console.log(`Owner: ${config.ownerEmail}`);
-  console.log(`Set the sign-in password with: npm run auth:password -- ${config.ownerEmail}`);
+  console.log(
+    crewline
+      ? `Set the sign-in password with CREWLINE_ADMIN_PASSWORD, or run: npm run auth:password -- ${config.ownerEmail}`
+      : `Set the sign-in password with: npm run auth:password -- ${config.ownerEmail}`,
+  );
   void db;
   return companyId;
 }

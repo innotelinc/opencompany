@@ -292,6 +292,14 @@ export function setPasswordHash(memberId: string, hash: string): boolean {
   return result.changes > 0;
 }
 
+/** Move a member to a new email and name (the Crewline owner bootstrap). */
+export function setHumanMemberIdentity(memberId: string, input: { email: string; name: string }): boolean {
+  const result = getDb()
+    .prepare("UPDATE human_members SET email = ?, name = ? WHERE id = ?")
+    .run(input.email.trim(), input.name.trim(), memberId);
+  return result.changes > 0;
+}
+
 export function getOwner(companyId: string): HumanMember {
   const r = getDb()
     .prepare("SELECT * FROM human_members WHERE company_id = ? ORDER BY created_at LIMIT 1")

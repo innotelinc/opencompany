@@ -3,6 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import "./approvals.css";
 import { tryGetSession } from "@/lib/session";
+import { getBrand } from "@/lib/brand";
 import { getConfig, liveModelConfigured } from "@/lib/config";
 import { listDecisions } from "@/lib/domain/repo";
 import { workerStatus } from "@/lib/domain/ops";
@@ -11,18 +12,21 @@ import ApprovalPopup from "@/components/ApprovalPopup";
 import { SignOutButton } from "@/components/SignInForm";
 import { NavLink } from "@/components/NavLink";
 
-export const metadata: Metadata = {
-  title: "OPENco. — run your company with AI employees",
-  description:
-    "An AI company platform by Innotel Labs: OpenMaus controls the work, CopilotKit gives the owner a chat surface, and every action is checked, approved and audited.",
-  applicationName: "OPENco.",
-  manifest: "/manifest.webmanifest",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const brand = getBrand();
+  return {
+    title: brand.title,
+    description: brand.description,
+    applicationName: brand.name,
+    manifest: "/manifest.webmanifest",
+  };
+}
 
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const session = await tryGetSession();
+  const brand = getBrand();
   const mode = liveModelConfigured() ? "LIVE" : "SIMULATED";
   const config = getConfig();
   const pending = session ? listDecisions(session.company.id, "pending") : [];
@@ -34,11 +38,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="shell">
           <aside className="sidebar">
             <Link href="/" className="brand" style={{ textDecoration: "none", color: "inherit" }}>
-              <span className="brand-mark">O</span>
+              <span className="brand-mark">{brand.mark}</span>
               <span>
-                <span className="brand-name">OPENco.</span>
+                <span className="brand-name">{brand.name}</span>
                 <br />
-                <span className="brand-sub">AI company platform</span>
+                <span className="brand-sub">{brand.tagline}</span>
               </span>
             </Link>
 
@@ -70,7 +74,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 {session ? session.company.name : "No company"} ·{" "}
                 <span className={mode === "LIVE" ? "badge ok" : "badge sim"}>{mode}</span>
               </span>
-              <span className="tiny faint">by Innotel Labs</span>
+              <span className="tiny faint">{brand.credit}</span>
               <span className="tiny">
                 {worker?.alive ? `Worker alive (${worker.ageSeconds}s)` : "Worker offline — work will not advance"}
               </span>

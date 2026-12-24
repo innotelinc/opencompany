@@ -37,14 +37,19 @@ export interface Discovery {
 }
 
 export function getSsoConfig(): SsoConfig | null {
+  const config = getConfig();
+  // Crewline-only mode signs in with the local owner password only; Authentik
+  // is never offered, even when its variables are still present in the env.
+  if (config.crewline.enabled) return null;
+
   const issuer = process.env.AUTHENTIK_ISSUER_URL?.trim();
   const clientId = process.env.AUTHENTIK_CLIENT_ID?.trim();
   const clientSecret = process.env.AUTHENTIK_CLIENT_SECRET?.trim();
   if (!issuer || !clientId || !clientSecret) return null;
 
-  const publicUrl = (process.env.OPENCO_PUBLIC_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
+  const publicUrl = config.publicUrl;
   const configuredAllowed = process.env.OPENCO_SSO_ALLOWED_EMAILS?.trim();
-  const allowed = (configuredAllowed || [getConfig().ownerEmail, ...DEFAULT_SSO_EMAILS].join(","))
+  const allowed = (configuredAllowed || [config.ownerEmail, ...DEFAULT_SSO_EMAILS].join(","))
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
@@ -54,7 +59,7 @@ export function getSsoConfig(): SsoConfig | null {
     clientId,
     clientSecret,
     publicUrl,
-    allowedEmails: allowed.length > 0 ? allowed : [getConfig().ownerEmail.toLowerCase()],
+    allowedEmails: allowed.length > 0 ? allowed : [config.ownerEmail.toLowerCase()],
   };
 }
 

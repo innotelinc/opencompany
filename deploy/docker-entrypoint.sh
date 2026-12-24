@@ -20,6 +20,10 @@ if [ "${OPENCOMPANY_SEED:-0}" = "1" ]; then
   npx tsx scripts/seed.ts
 fi
 
+# Crewline-only mode: keep the owner account on CREWLINE_ADMIN_EMAIL and
+# CREWLINE_ADMIN_PASSWORD on every start. No-op when CREWLINE_HOST is unset.
+npx tsx scripts/crewline-owner.ts
+
 # Sync /site from src/lib/public-site before the worker or web can serve.
 npm run site:publish -- --optional
 
