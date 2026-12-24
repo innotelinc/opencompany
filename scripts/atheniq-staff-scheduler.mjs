@@ -88,7 +88,8 @@ async function fetchControl(path, init = {}) {
     data = {};
   }
   if (!response.ok) {
-    throw new Error(`${(init.method ?? "GET")} ${path} answered HTTP ${response.status}: data.error ?? "no error message"`);
+    const detail = typeof data?.error === "string" ? data.error : "no error message";
+    throw new Error(`${init.method ?? "GET"} ${path} answered HTTP ${response.status}: ${detail}`);
   }
   return data;
 }
@@ -102,7 +103,7 @@ async function control(action, input = {}) {
   return await fetchControl("/api/openmaus/control", {
     method: "POST",
     headers: { authorization: `Bearer ${TOKEN}` },
-    body: JSON.stringify({ action, ...input }),
+    body: { action, ...input },
   });
 }
 

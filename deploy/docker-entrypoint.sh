@@ -44,5 +44,11 @@ if [ -n "${OPENCOMPANY_BACKUP_S3_ENDPOINT:-}" ] || [ -n "${OPENCOMPANY_BACKUP_S3
   supervise backup-offsite npx tsx scripts/backup-scheduler.ts
 fi
 
+# AthenIQ staff routine scheduler: opt-in through the Coolify env var.
+# ATHENIQ_SCHEDULE_INTERVAL_MS also carries the interval the script uses.
+if [ -n "${ATHENIQ_SCHEDULE_INTERVAL_MS:-}" ]; then
+  supervise atheniq-scheduler node scripts/atheniq-staff-scheduler.mjs
+fi
+
 supervise worker npm run worker
 exec npm start
