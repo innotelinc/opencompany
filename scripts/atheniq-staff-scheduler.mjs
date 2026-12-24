@@ -9,21 +9,29 @@
  *
  * Environment variables (all optional):
  *   ATHENIQ_SCHEDULE_INTERVAL_MS     = polling interval (default: 300000 = 5m)
- *   ATHENIQ_SCHEDULE_START_TIMEOUT_MS = time to wait for task creation (default: 600000 = 10m)
- *   ATHENIQ_SCHEDULE_RUN_TIMEOUT_MS  = time to wait for task completion (default: 900000 = 15m)
+ *   ATHENIQ_SCHEDULE_START_TIMEOUT_MS = time to wait for task creation (default: 1800000 = 30m)
+ *   ATHENIQ_SCHEDULE_RUN_TIMEOUT_MS  = time to wait for task completion; creation and
+ *                                      completion share 2400000 + 1800000 = 70m from the
+ *                                      run_now trigger (default: 2400000 = 40m)
  *   ATHENIQ_SMOKE_ROUTINE            = preferred routine name (default: "AthenIQ: admissions decisions sweep")
  *   ATHENIQ_SMOKE_POLL_MS            = poll interval (default: 5000 = 5s)
  */
 
-import { createControlClient, runAtheniqCycleWithHealthRetry, sleep } from "./atheniq-live-lib.mjs";
+import {
+  DEFAULT_RUN_TIMEOUT_MS,
+  DEFAULT_START_TIMEOUT_MS,
+  createControlClient,
+  runAtheniqCycleWithHealthRetry,
+  sleep,
+} from "./atheniq-live-lib.mjs";
 
 const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
 const TOKEN = (process.env.OPENMAUS_CONTROL_TOKEN ?? "").trim();
 
 // Configurable timeouts (drive the scheduler and are also used by the smoke check)
 const SCHEDULE_INTERVAL_MS = Number(process.env.ATHENIQ_SCHEDULE_INTERVAL_MS) || 300_000; // 5m
-const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SCHEDULE_START_TIMEOUT_MS) || 600_000; // 10m
-const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SCHEDULE_RUN_TIMEOUT_MS) || 900_000; // 15m
+const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SCHEDULE_START_TIMEOUT_MS) || DEFAULT_START_TIMEOUT_MS;
+const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SCHEDULE_RUN_TIMEOUT_MS) || DEFAULT_RUN_TIMEOUT_MS;
 const POLL_MS = Number(process.env.ATHENIQ_SMOKE_POLL_MS) || 5_000;
 
 // Preferred routine name (matches the smoke check default)

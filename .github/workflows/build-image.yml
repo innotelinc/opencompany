@@ -56,7 +56,7 @@ jobs:
       # Coolify replaces the running container.
       - name: Smoke check live AthenIQ before deploy
         if: github.ref == 'refs/heads/main'
-        timeout-minutes: 65
+        timeout-minutes: 80
         env:
           OPENCOMPANY_URL: ${{ vars.PUBLIC_APP_URL || 'https://opencompany.innotel.site' }}
           OPENMAUS_CONTROL_TOKEN: ${{ secrets.OPENMAUS_CONTROL_TOKEN }}
@@ -166,7 +166,7 @@ jobs:
       # before the workflow is green.
       - name: Smoke check AthenIQ staff routine
         if: github.ref == 'refs/heads/main'
-        timeout-minutes: 65
+        timeout-minutes: 80
         env:
           OPENCOMPANY_URL: ${{ vars.PUBLIC_APP_URL || 'https://opencompany.innotel.site' }}
           OPENMAUS_CONTROL_TOKEN: ${{ secrets.OPENMAUS_CONTROL_TOKEN }}

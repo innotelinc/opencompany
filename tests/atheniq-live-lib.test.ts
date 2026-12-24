@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import test from "node:test";
 import {
+  DEFAULT_RUN_TIMEOUT_MS,
+  DEFAULT_START_TIMEOUT_MS,
   createControlClient,
   isHealthPreflightError,
   pollUntil,
@@ -14,11 +18,15 @@ import {
 // The shared AthenIQ lib is plain .mjs; its inferred types are loose, so the
 // tests compare plain records where a union would block narrowing.
 type Rec = Record<string, any>;
+type Reply = { status?: number; json?: unknown; text?: string };
+type Handler = (input: Rec) => Reply | Promise<Reply>;
 
 const PREFERRED = "AthenIQ: admissions decisions sweep";
 const FALLBACK = "AthenIQ: enrollment and records sweep";
 const HEALTH_OK = { ok: true, backend: "openmaus", liveModel: true, worker: { alive: true } };
 const LIVE_MODEL = { instanceId: "openaiCompat", model: "auto/pro-coding" };
+
+const json = (value: unknown, status = 200): Reply => ({ status, json: value });
 
 /** Clock whose time only moves when the code under test sleeps. */
 function fakeClock(start = 0) {
@@ -30,11 +38,7 @@ function fakeClock(start = 0) {
     },
   };
 }
-
-type Reply = { status?: number; json?: unknown; text?: string };
-type Handler = (input: Rec) => Reply | Promise<Reply>;
-
-const json = (value: unknown, status = 200): Reply => ({ status, json: value });
+type Clock = ReturnType<typeof fakeClock>;
 
 interface MockState {
   now: () => number;
@@ -44,7 +48,6 @@ interface MockState {
   activity: Rec | null;
   taskCreatedAfterMs: number;
   taskCompletesAfterMs: number;
-  finalTaskStatus: string;
   runAt: number | null;
   runRoutineId: string | null;
   runRequests: string[];
@@ -54,7 +57,7 @@ interface MockApp {
   url: string;
   state: MockState;
   handlers: Record<string, Handler>;
-  requests: Array<{ method: string; action: string }>;
+  requests: string[];
   close: () => Promise<void>;
 }
 
@@ -84,16 +87,16 @@ function lifecycleTasks(state: MockState): Rec[] {
       id: "task_1",
       title: routine?.name,
       assigneeId: routine?.assigneeId,
-      status: finished ? state.finalTaskStatus : "running",
+      status: finished ? "completed" : "running",
       idempotencyKey: `routine:${routine?.id}:${state.runAt}`,
     },
   ];
 }
 
 /** Local HTTP mock of the OpenCompany public health route and control API. */
-async function startMock(options: { now?: () => number } = {}): Promise<MockApp> {
+async function startMock(now: () => number): Promise<MockApp> {
   const state: MockState = {
-    now: options.now ?? (() => Date.now()),
+    now,
     routines: [
       { id: "rtn_enroll", name: FALLBACK, assigneeId: "emp_1", enabled: true },
       { id: "rtn_admit", name: PREFERRED, assigneeId: "emp_1", enabled: true },
@@ -106,7 +109,6 @@ async function startMock(options: { now?: () => number } = {}): Promise<MockApp>
     activity: null,
     taskCreatedAfterMs: 0,
     taskCompletesAfterMs: 0,
-    finalTaskStatus: "completed",
     runAt: null,
     runRoutineId: null,
     runRequests: [],
@@ -149,12 +151,11 @@ async function startMock(options: { now?: () => number } = {}): Promise<MockApp>
     "activity.list": () => json({ ok: true, activities: [state.activity ?? operationEvent()] }),
   };
 
-  const requests: MockApp["requests"] = [];
+  const requests: string[] = [];
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", async () => {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const send = (reply: Reply) => {
         if (reply.text !== undefined) {
           res.writeHead(reply.status ?? 200, { "content-type": "text/html" });
@@ -165,18 +166,19 @@ async function startMock(options: { now?: () => number } = {}): Promise<MockApp>
         res.end(JSON.stringify(reply.json ?? {}));
       };
       try {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
         if (url.pathname === "/api/health") {
-          requests.push({ method: "GET", action: "health" });
+          requests.push("health");
           return send(await handlers.health({}));
         }
         if (url.pathname !== "/api/openmaus/control") return send(json({ error: "not found" }, 404));
         if (req.method === "GET") {
-          requests.push({ method: "GET", action: "status" });
+          requests.push("status");
           return send(await handlers.status({}));
         }
         const body = JSON.parse(raw) as Rec;
         const action = typeof body.action === "string" ? body.action : "";
-        requests.push({ method: "POST", action });
+        requests.push(action);
         const handler = handlers[action];
         if (!handler) return send(json({ ok: false, error: `unknown action ${action}` }, 400));
         return send(await handler(body));
@@ -201,15 +203,39 @@ async function startMock(options: { now?: () => number } = {}): Promise<MockApp>
   };
 }
 
+/** Run a test body against a fresh mock app and a shared fake clock. */
+async function withMock(run: (app: MockApp, clock: Clock) => Promise<void>): Promise<void> {
+  const clock = fakeClock(0);
+  const app = await startMock(clock.now);
+  try {
+    await run(app, clock);
+  } finally {
+    await app.close();
+  }
+}
+
+/** Cycle options for a fast fake-clock test; `overrides` replace any of them. */
+function options(clock: Clock, overrides: Rec = {}): Rec {
+  return {
+    startTimeoutMs: 5_000,
+    runTimeoutMs: 5_000,
+    pollMs: 100,
+    now: clock.now,
+    sleep: clock.sleep,
+    log: () => {},
+    ...overrides,
+  };
+}
+
+const clientFor = (app: MockApp) => createControlClient(app.url, "test-token");
+
 // ---------------------------------------------------------------------------
 // Shared preflight
 // ---------------------------------------------------------------------------
 
-test("preflight checks health, bridge status, snapshot, roster and live bot models", async () => {
-  const app = await startMock();
-  try {
-    const client = createControlClient(app.url, "test-token");
-    const { staff } = (await preflight(client)) as { staff: Rec[] };
+test("preflight checks health, bridge status, snapshot, roster and live bot models", () =>
+  withMock(async (app) => {
+    const { staff } = (await preflight(clientFor(app))) as { staff: Rec[] };
     // emp_3 is on the roster but not an active employee, so it is filtered out.
     assert.deepEqual(
       staff.map((member) => [member.employeeId, member.name, member.botId, member.botName]),
@@ -218,92 +244,63 @@ test("preflight checks health, bridge status, snapshot, roster and live bot mode
         ["emp_2", "Registrar", "bot_2", "RegistrarBot"],
       ],
     );
-    assert.deepEqual(
-      app.requests.map((entry) => entry.action),
-      ["health", "status", "atheniq.status", "employees.list", "policies.list", "openmaus.bots"],
-    );
-  } finally {
-    await app.close();
-  }
-});
+    assert.deepEqual(app.requests, [
+      "health",
+      "status",
+      "atheniq.status",
+      "employees.list",
+      "policies.list",
+      "openmaus.bots",
+    ]);
+  }));
 
-test("preflight rejects a health answer without a live model or worker heartbeat", async () => {
-  const app = await startMock();
-  try {
-    const client = createControlClient(app.url, "test-token");
+test("preflight rejects a health answer without a live model or worker heartbeat", () =>
+  withMock(async (app) => {
+    const client = clientFor(app);
     app.handlers.health = () => json({ ...HEALTH_OK, liveModel: false });
     await assert.rejects(preflight(client), /OpenMaus reports a live model/);
     app.handlers.health = () => json({ ...HEALTH_OK, worker: { alive: false } });
     await assert.rejects(preflight(client), /worker heartbeat is fresh/);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("preflight treats a non-JSON health page as a health-preflight error", async () => {
-  const app = await startMock();
-  try {
-    const client = createControlClient(app.url, "test-token");
+test("preflight treats a non-JSON health page as a health-preflight error", () =>
+  withMock(async (app) => {
     app.handlers.health = () => ({ status: 200, text: "<!doctype html><html><body>proxy boot</body></html>" });
-    const error = await preflight(client).then(
+    const error = await preflight(clientFor(app)).then(
       () => null,
       (reason: unknown) => reason,
     );
     assert.ok(error instanceof Error);
     assert.equal(isHealthPreflightError(error), true);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("preflight rejects a staff bot that is not on the live gateway model", async () => {
-  const app = await startMock();
-  try {
-    const client = createControlClient(app.url, "test-token");
+test("preflight rejects a staff bot that is not on the live gateway model", () =>
+  withMock(async (app) => {
     app.state.bots = [
       { id: "bot_1", modelSelection: { instanceId: "retired", model: "auto/best-free" } },
       { id: "bot_2", modelSelection: { ...LIVE_MODEL } },
     ];
     await assert.rejects(
-      preflight(client),
+      preflight(clientFor(app)),
       /preflight: bot Provost uses the live gateway instance, got retired\/auto\/best-free/,
     );
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("preflight rejects an AthenIQ snapshot without course counts", async () => {
-  const app = await startMock();
-  try {
-    const client = createControlClient(app.url, "test-token");
+test("preflight rejects an AthenIQ snapshot without course counts", () =>
+  withMock(async (app) => {
     app.handlers["atheniq.status"] = () =>
       json({ ok: true, atheniq: { configured: true }, snapshot: { ok: true, summary: { programs: 3 } } });
-    await assert.rejects(preflight(client), /AthenIQ snapshot has course counts/);
-  } finally {
-    await app.close();
-  }
-});
+    await assert.rejects(preflight(clientFor(app)), /AthenIQ snapshot has course counts/);
+  }));
 
 // ---------------------------------------------------------------------------
 // Run cycle
 // ---------------------------------------------------------------------------
 
-const QUIET = () => {};
-
-test("runAtheniqCycle runs the preferred idle routine and returns the verified result", async () => {
-  const app = await startMock();
-  try {
-    const clock = fakeClock();
+test("runAtheniqCycle runs the preferred idle routine and returns the verified result", () =>
+  withMock(async (app, clock) => {
     const logs: string[] = [];
-    const result = (await runAtheniqCycle(createControlClient(app.url, "t"), {
-      startTimeoutMs: 5_000,
-      runTimeoutMs: 5_000,
-      pollMs: 100,
-      now: clock.now,
-      sleep: clock.sleep,
-      log: (line: string) => logs.push(line),
-    })) as Rec;
+    const result = (await runAtheniqCycle(clientFor(app), options(clock, { log: (line: string) => logs.push(line) }))) as Rec;
     assert.equal(result.status, "ran");
     assert.equal(result.routine.name, PREFERRED);
     assert.equal(result.member.name, "Provost");
@@ -312,34 +309,27 @@ test("runAtheniqCycle runs the preferred idle routine and returns the verified r
     assert.equal(result.event.id, "act_1");
     assert.equal(result.bot.id, "bot_1");
     assert.deepEqual(app.state.runRequests, ["rtn_admit"]);
-    assert.deepEqual(
-      app.requests.map((entry) => entry.action),
-      [
-        "health",
-        "status",
-        "atheniq.status",
-        "employees.list",
-        "policies.list",
-        "openmaus.bots",
-        "routines.list",
-        "tasks.list",
-        "routines.run_now",
-        "tasks.list",
-        "tasks.list",
-        "activity.list",
-        "openmaus.bots",
-      ],
-    );
+    assert.deepEqual(app.requests, [
+      "health",
+      "status",
+      "atheniq.status",
+      "employees.list",
+      "policies.list",
+      "openmaus.bots",
+      "routines.list",
+      "tasks.list",
+      "routines.run_now",
+      "tasks.list",
+      "tasks.list",
+      "activity.list",
+      "openmaus.bots",
+    ]);
     assert.ok(logs.includes("Triggered routines.run_now for AthenIQ: admissions decisions sweep"));
     assert.ok(logs.some((line) => line.includes("completed successfully (task task_1, 12 courses, 3 programs)")));
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("runAtheniqCycle falls back to the first idle routine when the preferred one has an open pass", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycle falls back to the first idle routine when the preferred one has an open pass", () =>
+  withMock(async (app, clock) => {
     app.state.extraTasks = [
       {
         id: "task_open",
@@ -349,24 +339,14 @@ test("runAtheniqCycle falls back to the first idle routine when the preferred on
         idempotencyKey: "routine:rtn_admit:2026-12-24T00:00:00.000Z",
       },
     ];
-    const clock = fakeClock();
-    const result = (await runAtheniqCycle(createControlClient(app.url, "t"), {
-      pollMs: 100,
-      now: clock.now,
-      sleep: clock.sleep,
-      log: QUIET,
-    })) as Rec;
+    const result = (await runAtheniqCycle(clientFor(app), options(clock))) as Rec;
     assert.equal(result.status, "ran");
     assert.equal(result.routine.name, FALLBACK);
     assert.deepEqual(app.state.runRequests, ["rtn_enroll"]);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("runAtheniqCycle treats a task with the routine key as an open pass even when its title differs", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycle treats a task with the routine key as an open pass even when its title differs", () =>
+  withMock(async (app, clock) => {
     app.state.extraTasks = [
       {
         id: "task_open",
@@ -376,163 +356,89 @@ test("runAtheniqCycle treats a task with the routine key as an open pass even wh
         idempotencyKey: "routine:rtn_admit:2026-12-24T00:00:00.000Z",
       },
     ];
-    const clock = fakeClock();
-    const result = (await runAtheniqCycle(createControlClient(app.url, "t"), {
-      pollMs: 100,
-      now: clock.now,
-      sleep: clock.sleep,
-      log: QUIET,
-    })) as Rec;
+    const result = (await runAtheniqCycle(clientFor(app), options(clock))) as Rec;
     assert.equal(result.status, "ran");
     assert.equal(result.routine.name, FALLBACK);
     assert.deepEqual(app.state.runRequests, ["rtn_enroll"]);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("runAtheniqCycle skips when every routine already has an open pass", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycle skips when every routine already has an open pass", () =>
+  withMock(async (app, clock) => {
     // awaiting_approval is an open pass for the engine, so it must block the routine too.
     app.state.extraTasks = [
       { id: "task_a", title: PREFERRED, assigneeId: "emp_1", status: "pending" },
       { id: "task_b", title: FALLBACK, assigneeId: "emp_1", status: "awaiting_approval" },
     ];
-    const clock = fakeClock();
-    const result = (await runAtheniqCycle(createControlClient(app.url, "t"), {
-      now: clock.now,
-      sleep: clock.sleep,
-      log: QUIET,
-    })) as Rec;
+    const result = (await runAtheniqCycle(clientFor(app), options(clock))) as Rec;
     assert.equal(result.status, "skipped");
     assert.match(result.reason, /already have open tasks/);
     assert.deepEqual(app.state.runRequests, []);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("runAtheniqCycle skips when no enabled AthenIQ routine exists", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycle skips when no enabled AthenIQ routine exists", () =>
+  withMock(async (app, clock) => {
     app.state.routines = [
       { id: "rtn_off", name: PREFERRED, assigneeId: "emp_1", enabled: false },
       { id: "rtn_other", name: "Website refresh", assigneeId: "emp_1", enabled: true },
     ];
-    const clock = fakeClock();
-    const result = (await runAtheniqCycle(createControlClient(app.url, "t"), {
-      now: clock.now,
-      sleep: clock.sleep,
-      log: QUIET,
-    })) as Rec;
+    const result = (await runAtheniqCycle(clientFor(app), options(clock))) as Rec;
     assert.equal(result.status, "skipped");
     assert.match(result.reason, /No enabled AthenIQ staff routines/);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("runAtheniqCycle fails when the operation report is only a placeholder", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycle fails when the operation report is only a placeholder", () =>
+  withMock(async (app, clock) => {
     const base = operationEvent();
     app.state.activity = { ...base, payload: { ...base.payload, report: "AthenIQ operation finished." } };
-    const clock = fakeClock();
-    await assert.rejects(
-      runAtheniqCycle(createControlClient(app.url, "t"), {
-        pollMs: 100,
-        now: clock.now,
-        sleep: clock.sleep,
-        log: QUIET,
-      }),
-      /the report is not a placeholder/,
-    );
-  } finally {
-    await app.close();
-  }
-});
+    await assert.rejects(runAtheniqCycle(clientFor(app), options(clock)), /the report is not a placeholder/);
+  }));
 
 // ---------------------------------------------------------------------------
 // Completion deadline window
 // ---------------------------------------------------------------------------
 
-test("task creation plus completion share one budget from the run_now trigger", async () => {
-  const clock = fakeClock(0);
-  const app = await startMock({ now: clock.now });
-  try {
+test("task creation plus completion share one budget from the run_now trigger", () =>
+  withMock(async (app, clock) => {
     // The task appears 50ms after run_now and completes at t=450: that is past
     // creation + runTimeout (50 + 300 = 350) but inside the total budget
     // startTimeout + runTimeout from the trigger (300 + 300 = 600).
     app.state.taskCreatedAfterMs = 50;
     app.state.taskCompletesAfterMs = 400;
-    const result = (await runAtheniqCycle(createControlClient(app.url, "t"), {
-      startTimeoutMs: 300,
-      runTimeoutMs: 300,
-      pollMs: 10,
-      now: clock.now,
-      sleep: clock.sleep,
-      log: QUIET,
-    })) as Rec;
+    const result = (await runAtheniqCycle(
+      clientFor(app),
+      options(clock, { startTimeoutMs: 300, runTimeoutMs: 300, pollMs: 10 }),
+    )) as Rec;
     assert.equal(result.status, "ran");
     assert.equal(clock.now(), 450);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("a task still running when the total budget ends fails as running", async () => {
-  const clock = fakeClock(0);
-  const app = await startMock({ now: clock.now });
-  try {
+test("a task still running when the total budget ends fails as running", () =>
+  withMock(async (app, clock) => {
     app.state.taskCreatedAfterMs = 50;
     app.state.taskCompletesAfterMs = 700;
     await assert.rejects(
-      runAtheniqCycle(createControlClient(app.url, "t"), {
-        startTimeoutMs: 300,
-        runTimeoutMs: 300,
-        pollMs: 10,
-        now: clock.now,
-        sleep: clock.sleep,
-        log: QUIET,
-      }),
+      runAtheniqCycle(clientFor(app), options(clock, { startTimeoutMs: 300, runTimeoutMs: 300, pollMs: 10 })),
       /ended as running/,
     );
     assert.equal(clock.now(), 600);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
-test("no task inside the start timeout fails before the completion window opens", async () => {
-  const clock = fakeClock(0);
-  const app = await startMock({ now: clock.now });
-  try {
+test("no task inside the start timeout fails before the completion window opens", () =>
+  withMock(async (app, clock) => {
     app.state.taskCreatedAfterMs = 10_000;
     await assert.rejects(
-      runAtheniqCycle(createControlClient(app.url, "t"), {
-        startTimeoutMs: 5_000,
-        runTimeoutMs: 1_000,
-        pollMs: 100,
-        now: clock.now,
-        sleep: clock.sleep,
-        log: QUIET,
-      }),
+      runAtheniqCycle(clientFor(app), options(clock, { runTimeoutMs: 1_000 })),
       /a new task was created within 5s/,
     );
     assert.equal(clock.now(), 5_000);
-  } finally {
-    await app.close();
-  }
-});
+  }));
 
 // ---------------------------------------------------------------------------
 // Health-preflight retry
 // ---------------------------------------------------------------------------
 
-test("runAtheniqCycleWithHealthRetry retries the cycle until the health preflight answers", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycleWithHealthRetry retries the cycle until the health preflight answers", () =>
+  withMock(async (app, clock) => {
     let healthCalls = 0;
     app.handlers.health = () => {
       healthCalls += 1;
@@ -541,15 +447,15 @@ test("runAtheniqCycleWithHealthRetry retries the cycle until the health prefligh
     };
     const sleeps: number[] = [];
     const logs: string[] = [];
-    const result = (await runAtheniqCycleWithHealthRetry(createControlClient(app.url, "t"), {
-      startTimeoutMs: 5_000,
-      runTimeoutMs: 5_000,
-      pollMs: 100,
-      sleep: async (ms: number) => {
-        sleeps.push(ms);
-      },
-      log: (line: string) => logs.push(line),
-    })) as Rec;
+    const result = (await runAtheniqCycleWithHealthRetry(
+      clientFor(app),
+      options(clock, {
+        sleep: async (ms: number) => {
+          sleeps.push(ms);
+        },
+        log: (line: string) => logs.push(line),
+      }),
+    )) as Rec;
     assert.equal(result.status, "ran");
     assert.equal(healthCalls, 3);
     assert.deepEqual(
@@ -559,27 +465,26 @@ test("runAtheniqCycleWithHealthRetry retries the cycle until the health prefligh
         "Health preflight not ready yet; retrying in 5s (attempt 2/10).",
       ],
     );
-    assert.equal(sleeps.filter((ms) => ms === 5_000).length, 2);
-  } finally {
-    await app.close();
-  }
-});
+    assert.deepEqual(sleeps, [5_000, 5_000, 100, 100]);
+  }));
 
-test("runAtheniqCycleWithHealthRetry gives up after the retry limit", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycleWithHealthRetry gives up after the retry limit", () =>
+  withMock(async (app, clock) => {
     app.handlers.health = () => ({ status: 200, text: "<!doctype html><html><body>proxy</body></html>" });
     const sleeps: number[] = [];
     const logs: string[] = [];
     await assert.rejects(
-      runAtheniqCycleWithHealthRetry(createControlClient(app.url, "t"), {
-        healthRetryDelayMs: 5_000,
-        maxHealthRetries: 2,
-        sleep: async (ms: number) => {
-          sleeps.push(ms);
-        },
-        log: (line: string) => logs.push(line),
-      }),
+      runAtheniqCycleWithHealthRetry(
+        clientFor(app),
+        options(clock, {
+          healthRetryDelayMs: 5_000,
+          maxHealthRetries: 2,
+          sleep: async (ms: number) => {
+            sleeps.push(ms);
+          },
+          log: (line: string) => logs.push(line),
+        }),
+      ),
       (error: unknown) => error instanceof Error && isHealthPreflightError(error),
     );
     assert.deepEqual(logs, [
@@ -588,33 +493,29 @@ test("runAtheniqCycleWithHealthRetry gives up after the retry limit", async () =
     ]);
     assert.deepEqual(sleeps, [5_000, 5_000]);
     // One initial attempt plus two retries.
-    assert.equal(app.requests.filter((entry) => entry.action === "health").length, 3);
-  } finally {
-    await app.close();
-  }
-});
+    assert.equal(app.requests.filter((action) => action === "health").length, 3);
+  }));
 
-test("runAtheniqCycleWithHealthRetry does not retry a non-health preflight error", async () => {
-  const app = await startMock();
-  try {
+test("runAtheniqCycleWithHealthRetry does not retry a non-health preflight error", () =>
+  withMock(async (app, clock) => {
     app.handlers.status = () => json({ ok: true, atheniq: { configured: false, staffEnabled: true } });
     const logs: string[] = [];
     await assert.rejects(
-      runAtheniqCycleWithHealthRetry(createControlClient(app.url, "t"), {
-        sleep: async () => {},
-        log: (line: string) => logs.push(line),
-      }),
+      runAtheniqCycleWithHealthRetry(
+        clientFor(app),
+        options(clock, {
+          sleep: async () => {},
+          log: (line: string) => logs.push(line),
+        }),
+      ),
       /AthenIQ bridge is configured/,
     );
     assert.deepEqual(logs, []);
-    assert.equal(app.requests.filter((entry) => entry.action === "status").length, 1);
-  } finally {
-    await app.close();
-  }
-});
+    assert.equal(app.requests.filter((action) => action === "status").length, 1);
+  }));
 
 // ---------------------------------------------------------------------------
-// Poll helper
+// Poll helper and budget consistency
 // ---------------------------------------------------------------------------
 
 test("pollUntil returns the first non-null probe result or null when the deadline passes", async () => {
@@ -638,4 +539,21 @@ test("pollUntil returns the first non-null probe result or null when the deadlin
   });
   assert.equal(missing, null);
   assert.equal(late.now(), 30);
+});
+
+test("the workflow smoke step timeout is larger than the smoke budget", () => {
+  const workflowPath = path.join(process.cwd(), ".github", "workflows", "build-image.yml");
+  const workflow = fs.readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
+  const steps = workflow.split(/\n\s*- name:\s*/).slice(1);
+  const smokeSteps = steps.filter((step) => step.includes("scripts/atheniq-live-smoke.mjs"));
+  assert.equal(smokeSteps.length, 2, "both smoke steps run atheniq-live-smoke.mjs");
+  const budgetMs = DEFAULT_START_TIMEOUT_MS + DEFAULT_RUN_TIMEOUT_MS;
+  for (const step of smokeSteps) {
+    const timeout = step.match(/timeout-minutes:\s*(\d+)/);
+    assert.ok(timeout, "each smoke step has a timeout");
+    assert.ok(
+      Number(timeout[1]) * 60_000 > budgetMs,
+      `the ${timeout[1]}m smoke step timeout must exceed the ${Math.round(budgetMs / 60_000)}m smoke budget`,
+    );
+  }
 });

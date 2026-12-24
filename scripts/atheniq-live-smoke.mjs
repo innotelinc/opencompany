@@ -15,21 +15,25 @@
  * The preflight, run and completion-guard logic lives in atheniq-live-lib.mjs.
  */
 import assert from "node:assert/strict";
-import { createControlClient, modelLabel, runAtheniqCycle } from "./atheniq-live-lib.mjs";
+import {
+  DEFAULT_RUN_TIMEOUT_MS,
+  DEFAULT_START_TIMEOUT_MS,
+  createControlClient,
+  modelLabel,
+  runAtheniqCycle,
+} from "./atheniq-live-lib.mjs";
 
 const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
 const TOKEN = (process.env.OPENMAUS_CONTROL_TOKEN ?? "").trim();
 // Prefer the lightest staff routine for the gate; a smoke check should catch
 // broken models or bridges quickly, not wait on the longest review pass.
 const PREFERRED_ROUTINE = process.env.ATHENIQ_SMOKE_ROUTINE?.trim() || "AthenIQ: admissions decisions sweep";
-// The worker runs agent turns inside one tick (up to 2 runs, 10 min each) and
-// routines.run_now only makes the routine due: the task is created at the start
-// of the next tick. Task creation can therefore take up to ~25 min while the
-// worker is busy, and a heavy routine pass (for example enrollment and records
-// sweep) can take ~20 min to finish. Budget: 30 min for task creation plus
-// 25 min for completion, 55 min in total. The workflow smoke steps allow 65 min.
-const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || 1_500_000;
-const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || 1_800_000;
+// The budget defaults live in atheniq-live-lib.mjs: the worker runs agent turns
+// inside one tick, routines.run_now only makes the routine due, and a routine
+// pass can retry several times. Creation gets 30 min; creation plus completion
+// share 70 min from the trigger. The workflow smoke steps allow 80 min.
+const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || DEFAULT_RUN_TIMEOUT_MS;
+const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || DEFAULT_START_TIMEOUT_MS;
 const POLL_MS = Number(process.env.ATHENIQ_SMOKE_POLL_MS) || 5_000;
 
 if (!TOKEN) {

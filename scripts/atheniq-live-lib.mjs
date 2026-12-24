@@ -14,19 +14,28 @@ import assert from "node:assert/strict";
 const REQUEST_TIMEOUT_MS = 60_000;
 
 export const LIVE_GATEWAY_INSTANCE = "openaiCompat";
-export const DEFAULT_PREFERRED_ROUTINE = "AthenIQ: admissions decisions sweep";
-export const DEFAULT_START_TIMEOUT_MS = 600_000; // 10m
-export const DEFAULT_RUN_TIMEOUT_MS = 900_000; // 15m
-export const DEFAULT_POLL_MS = 5_000;
+// Budget for one routine run, shared by the live smoke gate and the scheduler.
+// The worker runs agent turns inside one tick (up to two runs; ticks were
+// observed at 8-24 minutes) and routines.run_now only makes the routine due:
+// the task is created at the start of the next tick, so creation can take
+// ~25 minutes while the worker is busy. A routine pass can also retry several
+// times (observed: 20-39 minutes and up to 4 attempts) because the default
+// OPENCOMPANY_RUN_TIMEOUT_SECONDS=600 is shorter than an AthenIQ turn
+// (10-18 minutes). Creation gets 30 minutes; creation plus completion share
+// 70 minutes from the run_now trigger. The workflow smoke steps allow 80 min.
+export const DEFAULT_START_TIMEOUT_MS = 1_800_000; // 30m
+export const DEFAULT_RUN_TIMEOUT_MS = 2_400_000; // 40m
+const DEFAULT_PREFERRED_ROUTINE = "AthenIQ: admissions decisions sweep";
+const DEFAULT_POLL_MS = 5_000;
 // A routine pass is settled in these statuses.
-export const TERMINAL_TASK_STATUSES = ["completed", "failed", "blocked", "cancelled"];
+const TERMINAL_TASK_STATUSES = ["completed", "failed", "blocked", "cancelled"];
 // The engine's openRoutinePass guard counts these statuses as an open pass.
-export const OPEN_PASS_STATUSES = ["pending", "running", "awaiting_review", "awaiting_approval"];
+const OPEN_PASS_STATUSES = ["pending", "running", "awaiting_review", "awaiting_approval"];
 // Brief retry for the container boot window: while the public health check
 // answers with the proxy HTML (or fails), retry the cycle quickly instead of
-// waiting for the full schedule interval.
-export const HEALTH_RETRY_DELAY_MS = 5_000;
-export const MAX_HEALTH_RETRIES = 10;
+// waiting for the full schedule interval. Each cycle gets its own retries.
+const HEALTH_RETRY_DELAY_MS = 5_000;
+const MAX_HEALTH_RETRIES = 10;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
