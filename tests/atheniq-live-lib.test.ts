@@ -13,6 +13,7 @@ import {
   preflight,
   runAtheniqCycle,
   runAtheniqCycleWithHealthRetry,
+  verifyRecentOperation,
 } from "../scripts/atheniq-live-lib.mjs";
 
 // The shared AthenIQ lib is plain .mjs; its inferred types are loose, so the
@@ -66,6 +67,7 @@ function operationEvent(): Rec {
     id: "act_1",
     type: "atheniq.operation",
     taskId: "task_1",
+    createdAt: "2026-12-24T00:00:00.000Z",
     summary: "AthenIQ operation for admissions decisions sweep verified against the live institute snapshot.",
     payload: {
       report: "Admissions decisions were reviewed against the live institute snapshot and every check passed.",
@@ -371,6 +373,7 @@ test("runAtheniqCycle skips when every routine already has an open pass", () =>
     ];
     const result = (await runAtheniqCycle(clientFor(app), options(clock))) as Rec;
     assert.equal(result.status, "skipped");
+    assert.equal(result.code, "busy");
     assert.match(result.reason, /already have open tasks/);
     assert.deepEqual(app.state.runRequests, []);
   }));
@@ -383,6 +386,7 @@ test("runAtheniqCycle skips when no enabled AthenIQ routine exists", () =>
     ];
     const result = (await runAtheniqCycle(clientFor(app), options(clock))) as Rec;
     assert.equal(result.status, "skipped");
+    assert.equal(result.code, "no-routines");
     assert.match(result.reason, /No enabled AthenIQ staff routines/);
   }));
 
@@ -391,6 +395,93 @@ test("runAtheniqCycle fails when the operation report is only a placeholder", ()
     const base = operationEvent();
     app.state.activity = { ...base, payload: { ...base.payload, report: "AthenIQ operation finished." } };
     await assert.rejects(runAtheniqCycle(clientFor(app), options(clock)), /the report is not a placeholder/);
+  }));
+
+// ---------------------------------------------------------------------------
+// Busy fallback, transient answers and the boot window
+// ---------------------------------------------------------------------------
+
+test("verifyRecentOperation accepts the newest completed operation event", () =>
+  withMock(async (app) => {
+    const result = (await verifyRecentOperation(clientFor(app), {
+      now: () => Date.parse("2026-12-24T00:30:00.000Z"),
+      maxAgeMs: 3_600_000,
+    })) as Rec;
+    assert.equal(result.event.id, "act_1");
+    assert.equal(result.ageMs, 30 * 60_000);
+    assert.deepEqual(app.requests, ["activity.list"]);
+  }));
+
+test("verifyRecentOperation rejects a stale, placeholder or missing operation event", () =>
+  withMock(async (app) => {
+    await assert.rejects(
+      verifyRecentOperation(clientFor(app), { now: () => Date.parse("2026-12-24T07:00:00.000Z"), maxAgeMs: 3_600_000 }),
+      /older than 60 min/,
+    );
+    const base = operationEvent();
+    app.state.activity = { ...base, payload: { ...base.payload, report: "AthenIQ operation finished." } };
+    await assert.rejects(
+      verifyRecentOperation(clientFor(app), { now: () => Date.parse("2026-12-24T00:10:00.000Z") }),
+      /the report is not a placeholder/,
+    );
+    app.handlers["activity.list"] = () => json({ ok: true, activities: [] });
+    await assert.rejects(
+      verifyRecentOperation(clientFor(app), { now: () => Date.parse("2026-12-24T00:10:00.000Z") }),
+      /no completed AthenIQ operation event/,
+    );
+  }));
+
+test("the control client retries a transient 5xx answer and then succeeds", () =>
+  withMock(async (app) => {
+    const healthy = app.handlers["tasks.list"];
+    let failures = 2;
+    app.handlers["tasks.list"] = (input) =>
+      failures-- > 0 ? { status: 502, text: "<html><body>Bad Gateway</body></html>" } : healthy(input);
+    const client = createControlClient(app.url, "test-token", { retryDelayMs: 1, log: () => {} });
+    const tasks = (await client.control("tasks.list")).tasks;
+    assert.ok(Array.isArray(tasks));
+    assert.equal(failures, -1);
+    assert.equal(app.requests.filter((action) => action === "tasks.list").length, 3);
+  }));
+
+test("the control client gives up after the transient retry limit", () =>
+  withMock(async (app) => {
+    app.handlers["tasks.list"] = () => ({ status: 502, text: "<html><body>Bad Gateway</body></html>" });
+    const client = createControlClient(app.url, "test-token", {
+      maxTransientRetries: 2,
+      retryDelayMs: 1,
+      log: () => {},
+    });
+    await assert.rejects(
+      client.control("tasks.list"),
+      /POST \/api\/openmaus\/control answered HTTP 502: no error message/,
+    );
+    assert.equal(app.requests.filter((action) => action === "tasks.list").length, 3);
+  }));
+
+test("the control client does not retry a 4xx answer", () =>
+  withMock(async (app) => {
+    app.handlers["tasks.list"] = () => json({ ok: false, error: "bad action" }, 400);
+    const client = createControlClient(app.url, "test-token", { retryDelayMs: 1, log: () => {} });
+    await assert.rejects(client.control("tasks.list"), /HTTP 400: bad action/);
+    assert.equal(app.requests.filter((action) => action === "tasks.list").length, 1);
+  }));
+
+test("runAtheniqCycleWithHealthRetry waits for a cold worker heartbeat", () =>
+  withMock(async (app, clock) => {
+    let healthCalls = 0;
+    app.handlers.health = () => {
+      healthCalls += 1;
+      return json(healthCalls <= 2 ? { ...HEALTH_OK, worker: { alive: false } } : HEALTH_OK);
+    };
+    const logs: string[] = [];
+    const result = (await runAtheniqCycleWithHealthRetry(
+      clientFor(app),
+      options(clock, { log: (line: string) => logs.push(line) }),
+    )) as Rec;
+    assert.equal(result.status, "ran");
+    assert.equal(healthCalls, 3);
+    assert.equal(logs.filter((line) => line.startsWith("Health preflight not ready yet")).length, 2);
   }));
 
 // ---------------------------------------------------------------------------
@@ -541,19 +632,29 @@ test("pollUntil returns the first non-null probe result or null when the deadlin
   assert.equal(late.now(), 30);
 });
 
-test("the workflow smoke step timeout is larger than the smoke budget", () => {
+test("the workflow preflights before deploy and runs the full smoke after it with a larger timeout", () => {
   const workflowPath = path.join(process.cwd(), ".github", "workflows", "build-image.yml");
   const workflow = fs.readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
   const steps = workflow.split(/\n\s*- name:\s*/).slice(1);
   const smokeSteps = steps.filter((step) => step.includes("scripts/atheniq-live-smoke.mjs"));
-  assert.equal(smokeSteps.length, 2, "both smoke steps run atheniq-live-smoke.mjs");
+  const preflightSteps = smokeSteps.filter((step) => step.includes("ATHENIQ_SMOKE_PREFLIGHT_ONLY"));
+  const routineSteps = smokeSteps.filter((step) => !step.includes("ATHENIQ_SMOKE_PREFLIGHT_ONLY"));
+  assert.equal(preflightSteps.length, 1, "one read-only preflight step runs atheniq-live-smoke.mjs");
+  assert.equal(routineSteps.length, 1, "one full staff routine smoke step runs atheniq-live-smoke.mjs");
+  const deployAt = steps.findIndex((step) => step.startsWith("Deploy on Coolify"));
+  assert.ok(deployAt >= 0, "the workflow deploys on Coolify");
+  assert.ok(steps.indexOf(preflightSteps[0]) < deployAt, "the preflight runs before the deploy");
+  assert.ok(steps.indexOf(routineSteps[0]) > deployAt, "the full routine smoke runs after the deploy");
   const budgetMs = DEFAULT_START_TIMEOUT_MS + DEFAULT_RUN_TIMEOUT_MS;
-  for (const step of smokeSteps) {
-    const timeout = step.match(/timeout-minutes:\s*(\d+)/);
-    assert.ok(timeout, "each smoke step has a timeout");
-    assert.ok(
-      Number(timeout[1]) * 60_000 > budgetMs,
-      `the ${timeout[1]}m smoke step timeout must exceed the ${Math.round(budgetMs / 60_000)}m smoke budget`,
-    );
-  }
+  const timeout = routineSteps[0].match(/timeout-minutes:\s*(\d+)/);
+  assert.ok(timeout, "the routine smoke step has a timeout");
+  assert.ok(
+    Number(timeout[1]) * 60_000 > budgetMs,
+    `the ${timeout[1]}m smoke step timeout must exceed the ${Math.round(budgetMs / 60_000)}m smoke budget`,
+  );
+  const preflightTimeout = preflightSteps[0].match(/timeout-minutes:\s*(\d+)/);
+  assert.ok(
+    preflightTimeout && Number(preflightTimeout[1]) < Number(timeout[1]),
+    "the preflight step has a shorter timeout",
+  );
 });

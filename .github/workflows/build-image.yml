@@ -51,15 +51,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Gate the update on the app that is live now: a model route that rejects
-      # the MCP context or a broken AthenIQ bridge stops the workflow before
-      # Coolify replaces the running container.
-      - name: Smoke check live AthenIQ before deploy
+      # Read-only gate on the app that is live now: health, the AthenIQ bridge
+      # snapshot, the staff roster and the bot models. It takes seconds and is
+      # not blocked by staff routines that already have an open pass. The full
+      # staff routine smoke runs after Coolify deploys the new image.
+      - name: Preflight live AthenIQ before deploy
         if: github.ref == 'refs/heads/main'
-        timeout-minutes: 80
+        timeout-minutes: 10
         env:
           OPENCOMPANY_URL: ${{ vars.PUBLIC_APP_URL || 'https://opencompany.innotel.site' }}
           OPENMAUS_CONTROL_TOKEN: ${{ secrets.OPENMAUS_CONTROL_TOKEN }}
+          ATHENIQ_SMOKE_PREFLIGHT_ONLY: "1"
         run: node scripts/atheniq-live-smoke.mjs
 
       # Coolify's manual GitHub webhook skips Docker-image apps. Ask Coolify to
@@ -163,7 +165,8 @@ jobs:
       # container and require a verified atheniq.operation activity event. This
       # catches a staff bot that fell back to a model that rejects the MCP
       # context, an unreachable AthenIQ bridge, or a silent OpenMausBot turn
-      # before the workflow is green.
+      # before the workflow is green. When every enabled routine already has an
+      # open pass, it verifies the latest completed staff operation instead.
       - name: Smoke check AthenIQ staff routine
         if: github.ref == 'refs/heads/main'
         timeout-minutes: 80

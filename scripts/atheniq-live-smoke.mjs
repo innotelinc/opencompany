@@ -9,9 +9,14 @@
  * task to finish, and verifies that the run recorded an `atheniq.operation`
  * activity event with a real bot report.
  *
+ * With ATHENIQ_SMOKE_PREFLIGHT_ONLY=1 it stops after the read-only preflight
+ * (health, bridge snapshot, roster, bot models), which is the fast gate before
+ * a deploy. When every enabled routine already has an open pass, the full check
+ * verifies the latest completed staff operation instead of failing.
+ *
  * Required: OPENMAUS_CONTROL_TOKEN (same bearer as /api/openmaus/control).
  * Optional: OPENCOMPANY_URL, ATHENIQ_SMOKE_ROUTINE, ATHENIQ_SMOKE_TIMEOUT_MS,
- * ATHENIQ_SMOKE_POLL_MS, ATHENIQ_SMOKE_START_MS.
+ * ATHENIQ_SMOKE_POLL_MS, ATHENIQ_SMOKE_START_MS, ATHENIQ_SMOKE_PREFLIGHT_ONLY.
  * The preflight, run and completion-guard logic lives in atheniq-live-lib.mjs.
  */
 import assert from "node:assert/strict";
@@ -20,7 +25,9 @@ import {
   DEFAULT_START_TIMEOUT_MS,
   createControlClient,
   modelLabel,
-  runAtheniqCycle,
+  preflightWithRetry,
+  runAtheniqCycleWithHealthRetry,
+  verifyRecentOperation,
 } from "./atheniq-live-lib.mjs";
 
 const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
@@ -35,6 +42,11 @@ const PREFERRED_ROUTINE = process.env.ATHENIQ_SMOKE_ROUTINE?.trim() || "AthenIQ:
 const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || DEFAULT_RUN_TIMEOUT_MS;
 const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || DEFAULT_START_TIMEOUT_MS;
 const POLL_MS = Number(process.env.ATHENIQ_SMOKE_POLL_MS) || 5_000;
+const PREFLIGHT_ONLY = ["1", "true", "yes"].includes(
+  String(process.env.ATHENIQ_SMOKE_PREFLIGHT_ONLY ?? "")
+    .trim()
+    .toLowerCase(),
+);
 
 if (!TOKEN) {
   console.error("AthenIQ live smoke failed: OPENMAUS_CONTROL_TOKEN is not set.");
@@ -43,12 +55,34 @@ if (!TOKEN) {
 
 async function main() {
   const client = createControlClient(BASE_URL, TOKEN);
-  const result = await runAtheniqCycle(client, {
+  if (PREFLIGHT_ONLY) {
+    const { staff } = await preflightWithRetry(client);
+    console.log("AthenIQ live preflight passed: " + JSON.stringify({ ok: true, preflight: true, staff: staff.length }));
+    return;
+  }
+  const result = await runAtheniqCycleWithHealthRetry(client, {
     preferredRoutine: PREFERRED_ROUTINE,
     startTimeoutMs: START_TIMEOUT_MS,
     runTimeoutMs: RUN_TIMEOUT_MS,
     pollMs: POLL_MS,
   });
+  if (result.status === "skipped" && result.code === "busy") {
+    console.log(`${result.reason} Verifying the latest completed AthenIQ staff operation instead.`);
+    const { event, ageMs } = await verifyRecentOperation(client);
+    console.log(
+      "AthenIQ live smoke passed: " +
+        JSON.stringify({
+          ok: true,
+          busy: true,
+          activityId: event.id,
+          taskId: event.taskId,
+          ageMinutes: Math.round(ageMs / 60_000),
+          courses: event.payload.summary.courses,
+          programs: event.payload.summary.programs,
+        }),
+    );
+    return;
+  }
   if (result.status !== "ran") {
     assert.fail(result.reason ?? `unexpected cycle status: ${result.status}`);
   }

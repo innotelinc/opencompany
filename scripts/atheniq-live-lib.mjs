@@ -12,6 +12,12 @@
 import assert from "node:assert/strict";
 
 const REQUEST_TIMEOUT_MS = 60_000;
+// The proxy answers 502/503/504 (or drops the connection) for a few seconds
+// while a container is replaced or restarted. Retry a transient control failure
+// before failing the cycle; a real error (400, 401, wrong model) still fails at once.
+const TRANSIENT_RETRY_DELAY_MS = 10_000;
+const MAX_TRANSIENT_RETRIES = 8;
+const TRANSIENT_HTTP_STATUSES = new Set([408, 425, 429]);
 
 export const LIVE_GATEWAY_INSTANCE = "openaiCompat";
 // Budget for one routine run, shared by the live smoke gate and the scheduler.
@@ -27,6 +33,10 @@ export const DEFAULT_START_TIMEOUT_MS = 1_800_000; // 30m
 export const DEFAULT_RUN_TIMEOUT_MS = 2_400_000; // 40m
 const DEFAULT_PREFERRED_ROUTINE = "AthenIQ: admissions decisions sweep";
 const DEFAULT_POLL_MS = 5_000;
+// When every enabled routine already has an open pass the smoke cannot trigger
+// a new run, so it verifies the latest completed operation instead; it must be
+// recent enough to show the bridge still works.
+export const RECENT_OPERATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 // A routine pass is settled in these statuses.
 const TERMINAL_TASK_STATUSES = ["completed", "failed", "blocked", "cancelled"];
 // The engine's openRoutinePass guard counts these statuses as an open pass.
@@ -54,7 +64,12 @@ export function assertLiveModel(entry, bot, label) {
 }
 
 export async function fetchHealth(baseUrl) {
-  const response = await fetch(`${baseUrl}/api/health`);
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/api/health`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch {
+    throw new Error("Public health check failed");
+  }
   if (!response.ok) throw new Error("Public health check failed");
   const body = await response.json().catch(() => null);
   if (!body || body.ok !== true) throw new Error("Public health check failed");
@@ -66,48 +81,91 @@ export function isHealthPreflightError(error) {
   return error instanceof Error && error.message === "Public health check failed";
 }
 
-export function createControlClient(baseUrl, token) {
+/** Preflight errors that clear on their own while the container is still booting. */
+export function isBootWindowError(error) {
+  return (
+    error instanceof Error &&
+    (isHealthPreflightError(error) || error.message.startsWith("worker heartbeat is fresh"))
+  );
+}
+
+function isTransientStatus(status) {
+  return TRANSIENT_HTTP_STATUSES.has(status) || status >= 500;
+}
+
+/** A control failure a later attempt can clear (proxy 5xx, timeout, dropped connection). */
+function transientControlError(message, status) {
+  const error = new Error(message);
+  error.transient = true;
+  if (status !== undefined) error.status = status;
+  return error;
+}
+
+function isTransientControlError(error) {
+  return error instanceof Error && error.transient === true;
+}
+
+async function readControlResponse(baseUrl, token, action, input) {
+  let response;
+  try {
+    if (action === "status") {
+      response = await fetch(`${baseUrl}/api/openmaus/control`, {
+        headers: { accept: "application/json", authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } else {
+      response = await fetch(`${baseUrl}/api/openmaus/control`, {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action, ...input }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    }
+  } catch (error) {
+    throw transientControlError(
+      `Could not reach ${baseUrl}/api/openmaus/control: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  let data;
+  try {
+    data = JSON.parse(await response.text());
+  } catch {
+    data = {};
+  }
+  if (!response.ok) {
+    const detail = typeof data?.error === "string" ? data.error : "no error message";
+    const message = `${action === "status" ? "GET" : "POST"} /api/openmaus/control answered HTTP ${response.status}: ${detail}`;
+    if (isTransientStatus(response.status)) throw transientControlError(message, response.status);
+    throw new Error(message);
+  }
+  if (data?.ok === false) throw new Error(data.error ?? "Control action failed.");
+  return data;
+}
+
+export function createControlClient(baseUrl, token, options = {}) {
+  const maxTransientRetries = options.maxTransientRetries ?? MAX_TRANSIENT_RETRIES;
+  const retryDelayMs = options.retryDelayMs ?? TRANSIENT_RETRY_DELAY_MS;
+  const sleepFn = options.sleep ?? sleep;
+  const log = options.log ?? console.log;
   return {
     baseUrl,
     async control(action, input = {}) {
-      let response;
-      try {
-        if (action === "status") {
-          response = await fetch(`${baseUrl}/api/openmaus/control`, {
-            headers: { accept: "application/json", authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          });
-        } else {
-          response = await fetch(`${baseUrl}/api/openmaus/control`, {
-            method: "POST",
-            headers: {
-              accept: "application/json",
-              "content-type": "application/json",
-              authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ action, ...input }),
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          });
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          return await readControlResponse(baseUrl, token, action, input);
+        } catch (error) {
+          if (!isTransientControlError(error) || attempt >= maxTransientRetries) throw error;
+          log(
+            `OpenMaus control ${action} failed transiently (${error instanceof Error ? error.message : String(error)}); ` +
+              `retrying in ${Math.round(retryDelayMs / 1000)}s (attempt ${attempt + 1}/${maxTransientRetries}).`,
+          );
+          await sleepFn(retryDelayMs);
         }
-      } catch (error) {
-        throw new Error(
-          `Could not reach ${baseUrl}/api/openmaus/control: ${error instanceof Error ? error.message : String(error)}`,
-        );
       }
-      let data;
-      try {
-        data = JSON.parse(await response.text());
-      } catch {
-        data = {};
-      }
-      if (!response.ok) {
-        const detail = typeof data?.error === "string" ? data.error : "no error message";
-        throw new Error(
-          `${action === "status" ? "GET" : "POST"} /api/openmaus/control answered HTTP ${response.status}: ${detail}`,
-        );
-      }
-      if (data?.ok === false) throw new Error(data.error ?? "Control action failed.");
-      return data;
     },
   };
 }
@@ -195,13 +253,18 @@ function isOpenPass(task, routine) {
 /** Pick the preferred idle routine, else the first idle one. Returns { routine, tasksBefore } or { skip }. */
 async function selectRoutine(client, preferredRoutine, log) {
   const routines = ((await client.control("routines.list")).routines ?? []).filter(isEnabledAtheniqRoutine);
-  if (routines.length === 0) return { skip: "No enabled AthenIQ staff routines found; skipping this cycle." };
+  if (routines.length === 0) {
+    return { skip: "No enabled AthenIQ staff routines found; skipping this cycle.", skipCode: "no-routines" };
+  }
 
   // Idle routines (no open pass with the same title or routine key)
   const tasksBefore = await listTasks(client);
   const idle = routines.filter((routine) => !tasksBefore.some((task) => isOpenPass(task, routine)));
   if (idle.length === 0) {
-    return { skip: "All enabled AthenIQ staff routines already have open tasks; skipping this cycle." };
+    return {
+      skip: "All enabled AthenIQ staff routines already have open tasks; skipping this cycle.",
+      skipCode: "busy",
+    };
   }
 
   log(`Found ${idle.length} idle AthenIQ staff routine(s).`);
@@ -240,26 +303,52 @@ async function waitForTaskEnd(client, { task, deadline, pollMs, sleep: sleepFn, 
   return latest;
 }
 
-/** Completion guards: operation event with a real bot report and snapshot verification. */
+/** Completion guards for one atheniq.operation event: real bot report and snapshot verification. */
+function assertOperationEvent(event, taskId) {
+  const report = typeof event.payload?.report === "string" ? event.payload.report.trim() : "";
+  assert.ok(report.length >= 20, `task ${taskId}: the operation report has a real bot reply`);
+  assert.doesNotMatch(report, /^\[From OpenMausBot\b/i, `task ${taskId}: the report is not an OpenMausBot message`);
+  assert.notEqual(report, "AthenIQ operation finished.", `task ${taskId}: the report is not a placeholder`);
+  assert.match(
+    String(event.summary ?? ""),
+    /verified against the live institute snapshot/i,
+    `task ${taskId}: the operation was verified against the live snapshot`,
+  );
+  assert.equal(typeof event.payload?.at, "string", `task ${taskId}: the snapshot timestamp is stored`);
+  assert.equal(typeof event.payload?.summary?.courses, "number", `task ${taskId}: the snapshot summary is stored`);
+  assert.equal(typeof event.payload?.summary?.programs, "number", `task ${taskId}: the snapshot has program counts`);
+}
+
 async function requireOperationEvent(client, task) {
   const operation = await client.control("activity.list", { type: "atheniq.operation", taskId: task.id, limit: 20 });
   const event = (operation.activities ?? []).find(
     (candidate) => candidate.type === "atheniq.operation" && candidate.taskId === task.id,
   );
   assert.ok(event, `task ${task.id}: an atheniq.operation activity event was recorded`);
-  const report = typeof event.payload?.report === "string" ? event.payload.report.trim() : "";
-  assert.ok(report.length >= 20, `task ${task.id}: the operation report has a real bot reply`);
-  assert.doesNotMatch(report, /^\[From OpenMausBot\b/i, `task ${task.id}: the report is not an OpenMausBot message`);
-  assert.notEqual(report, "AthenIQ operation finished.", `task ${task.id}: the report is not a placeholder`);
-  assert.match(
-    String(event.summary ?? ""),
-    /verified against the live institute snapshot/i,
-    `task ${task.id}: the operation was verified against the live snapshot`,
-  );
-  assert.equal(typeof event.payload?.at, "string", `task ${task.id}: the snapshot timestamp is stored`);
-  assert.equal(typeof event.payload?.summary?.courses, "number", `task ${task.id}: the snapshot summary is stored`);
-  assert.equal(typeof event.payload?.summary?.programs, "number", `task ${task.id}: the snapshot has program counts`);
+  assertOperationEvent(event, task.id);
   return event;
+}
+
+/**
+ * Busy fallback for the smoke check: when every enabled routine already has an
+ * open pass, no new run can be triggered, so verify the most recent completed
+ * staff operation instead (read-only). The newest atheniq.operation event must
+ * pass the same report and snapshot guards and must be recent.
+ */
+export async function verifyRecentOperation(client, options = {}) {
+  const now = options.now ?? Date.now;
+  const maxAgeMs = options.maxAgeMs ?? RECENT_OPERATION_MAX_AGE_MS;
+  const operation = await client.control("activity.list", { type: "atheniq.operation", limit: 20 });
+  const events = (operation.activities ?? []).filter((candidate) => candidate.type === "atheniq.operation");
+  assert.ok(events.length > 0, "no completed AthenIQ operation event was recorded");
+  const newest = [...events].sort((a, b) => Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? ""))[0];
+  assertOperationEvent(newest, newest.taskId ?? "unknown");
+  const ageMs = now() - Date.parse(newest.createdAt ?? "");
+  assert.ok(
+    Number.isFinite(ageMs) && ageMs <= maxAgeMs,
+    `the latest completed AthenIQ operation is older than ${Math.round(maxAgeMs / 60_000)} min`,
+  );
+  return { event: newest, ageMs };
 }
 
 export async function runAtheniqCycle(client, options = {}) {
@@ -274,11 +363,11 @@ export async function runAtheniqCycle(client, options = {}) {
   // Preflight (read-only, no mutation)
   const { staff } = await preflight(client);
   if (staff.length === 0) {
-    return { status: "skipped", reason: "No active AthenIQ staff offices found; skipping this cycle." };
+    return { status: "skipped", code: "no-staff", reason: "No active AthenIQ staff offices found; skipping this cycle." };
   }
 
   const selection = await selectRoutine(client, preferredRoutine, log);
-  if (selection.skip) return { status: "skipped", reason: selection.skip };
+  if (selection.skip) return { status: "skipped", code: selection.skipCode ?? "skipped", reason: selection.skip };
   const { routine, tasksBefore } = selection;
 
   assert.ok(routine.assigneeId, `routine ${routine.name}: has an assignee`);
@@ -334,11 +423,12 @@ export async function runAtheniqCycle(client, options = {}) {
 }
 
 /**
- * Run one AthenIQ cycle and retry it briefly while the public health preflight
- * fails (the container boot window). Other errors propagate after the last attempt.
- * `maxHealthRetries` is the number of retries after the first failed attempt.
+ * Retry a preflight or cycle while the container is still booting (the public
+ * health check fails, or the worker has not written a fresh heartbeat yet).
+ * Other errors propagate after the last attempt. `maxHealthRetries` is the
+ * number of retries after the first failed attempt.
  */
-export async function runAtheniqCycleWithHealthRetry(client, options = {}) {
+async function withBootWindowRetry(run, options = {}) {
   const maxHealthRetries = options.maxHealthRetries ?? MAX_HEALTH_RETRIES;
   const healthRetryDelayMs = options.healthRetryDelayMs ?? HEALTH_RETRY_DELAY_MS;
   const sleepFn = options.sleep ?? sleep;
@@ -346,12 +436,21 @@ export async function runAtheniqCycleWithHealthRetry(client, options = {}) {
   let retries = 0;
   for (;;) {
     try {
-      return await runAtheniqCycle(client, options);
+      return await run();
     } catch (error) {
-      if (!isHealthPreflightError(error) || retries >= maxHealthRetries) throw error;
+      if (!isBootWindowError(error) || retries >= maxHealthRetries) throw error;
       retries += 1;
       log(`Health preflight not ready yet; retrying in ${healthRetryDelayMs / 1000}s (attempt ${retries}/${maxHealthRetries}).`);
       await sleepFn(healthRetryDelayMs);
     }
   }
+}
+
+/** Read-only preflight (health, bridge snapshot, roster, bot models) with boot-window retries. */
+export async function preflightWithRetry(client, options = {}) {
+  return withBootWindowRetry(() => preflight(client), options);
+}
+
+export async function runAtheniqCycleWithHealthRetry(client, options = {}) {
+  return withBootWindowRetry(() => runAtheniqCycle(client, options), options);
 }

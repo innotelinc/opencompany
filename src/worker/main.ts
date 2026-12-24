@@ -86,6 +86,18 @@ async function main() {
       `model ${getConfig().model}, fallbacks ${getConfig().modelFallbacks.join(", ") || "none"})`,
   );
 
+  // Keep the lease fresh from the start: the startup syncs below and a tick can
+  // each take minutes, and the health check reads a worker with a heartbeat older
+  // than 20s as offline. A timer (not the loop) keeps the heartbeat alive during
+  // that work.
+  const beat = setInterval(() => {
+    try {
+      heartbeat();
+    } catch (error) {
+      log(`heartbeat failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, 5_000);
+
   // Idempotent: on every worker start, keep the OpenMaus root controller grant in
   // place (root authority, host control, full standing approval, auto plans).
   if (getConfig().integrations.openmaus.rootEnabled) {
@@ -134,21 +146,11 @@ async function main() {
   }
 
   if (once) {
+    clearInterval(beat);
     await tickOnce();
     closeDb();
     return;
   }
-
-  // A tick blocks for as long as an agent is working, which can be minutes. The
-  // lease must be refreshed on a timer, not from the loop, or the UI and the
-  // health check report a busy worker as offline while it is doing real work.
-  const beat = setInterval(() => {
-    try {
-      heartbeat();
-    } catch (error) {
-      log(`heartbeat failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }, 5_000);
 
   const shutdown = (signal: string) => {
     if (stopping) return;
