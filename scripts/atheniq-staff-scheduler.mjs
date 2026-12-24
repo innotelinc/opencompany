@@ -91,6 +91,7 @@ async function fetchControl(path, init = {}) {
     const detail = typeof data?.error === "string" ? data.error : "no error message";
     throw new Error(`${init.method ?? "GET"} ${path} answered HTTP ${response.status}: ${detail}`);
   }
+  if (data?.ok === false) throw new Error(data.error ?? "Control action failed.");
   return data;
 }
 
@@ -117,11 +118,18 @@ function assertLiveModel(bot, label) {
   }
 }
 
+async function fetchHealth() {
+  const response = await fetch(`${BASE_URL}/api/health`);
+  if (!response.ok) throw new Error("Public health check failed");
+  const body = await response.json().catch(() => null);
+  if (!body || body.ok !== true) throw new Error("Public health check failed");
+  if (body.backend !== "openmaus") throw new Error("Company backend is not openmaus");
+  return body;
+}
+
 async function runCycle() {
   // 1. Preflight: validate health and config (read-only, no mutation)
-  const health = await fetch(`${BASE_URL}/api/health`).then((r) => r.json());
-  if (health.ok !== true) throw new Error("Public health check failed");
-  if (health.backend !== "openmaus") throw new Error("Company backend is not openmaus");
+  const health = await fetchHealth();
 
   const status = await control("status");
   if (status.atheniq?.configured !== true) throw new Error("AthenIQ bridge not configured");
@@ -185,7 +193,7 @@ async function runCycle() {
     return;
   }
 
-  console.log(`Found ${idle.length} idle AthenIQ staff routine(s). Running the preferred one: ${PREFERRED_ROUTINE}`);
+  console.log(`Found ${idle.length} idle AthenIQ staff routine(s).`);
 
   const routine = idle.find((c) => c.name === PREFERRED_ROUTINE) ?? idle[0];
   if (!routine.assigneeId) {
