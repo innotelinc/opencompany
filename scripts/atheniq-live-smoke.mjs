@@ -17,7 +17,9 @@ import assert from "node:assert/strict";
 
 const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
 const TOKEN = (process.env.OPENMAUS_CONTROL_TOKEN ?? "").trim();
-const PREFERRED_ROUTINE = process.env.ATHENIQ_SMOKE_ROUTINE?.trim() || "AthenIQ: institute operations review";
+// Prefer the lightest staff routine for the gate; a smoke check should catch
+// broken models or bridges quickly, not wait on the longest review pass.
+const PREFERRED_ROUTINE = process.env.ATHENIQ_SMOKE_ROUTINE?.trim() || "AthenIQ: admissions decisions sweep";
 const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || 900_000;
 const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || 600_000;
 const POLL_MS = Number(process.env.ATHENIQ_SMOKE_POLL_MS) || 5_000;
