@@ -6,8 +6,10 @@
  * Runs on every container start. When CREWLINE_HOST (or CREWLINE_STANDALONE=1)
  * is set, it moves the single owner member to CREWLINE_ADMIN_EMAIL (default
  * owner@crewline.local) and, when CREWLINE_ADMIN_PASSWORD is set, stores its
- * scrypt hash and signs out older sessions. The password is never printed.
- * Without Crewline mode it does nothing.
+ * scrypt hash and signs out older sessions. Every other member keeps its
+ * history but loses its password and live sessions, so only the Crewline
+ * owner can sign in. The password is never printed. Without Crewline mode it
+ * does nothing.
  */
 import { hashPassword, revokeOtherSessions, verifyPassword } from "../src/lib/auth";
 import { getConfig } from "../src/lib/config";
@@ -17,6 +19,7 @@ import {
   getHumanMemberByEmail,
   getOwner,
   getPasswordHash,
+  listHumanMembers,
   setHumanMemberIdentity,
   setPasswordHash,
 } from "../src/lib/domain/repo";
@@ -28,6 +31,8 @@ export interface CrewlineOwnerOutcome {
   movedFrom?: string;
   passwordChanged?: boolean;
   revokedSessions?: number;
+  /** Other members that lost their password and live sessions. */
+  lockedOut?: string[];
 }
 
 export function ensureCrewlineOwner(): CrewlineOwnerOutcome {
@@ -57,6 +62,18 @@ export function ensureCrewlineOwner(): CrewlineOwnerOutcome {
   }
   if (!member) return { applied: false, reason: "The owner account was not found after the update." };
 
+  // Only the Crewline owner signs in to this workspace. Any other member is
+  // kept for history, but its password and live sessions are removed so an old
+  // account or a shared password can no longer open the console.
+  const lockedOut: string[] = [];
+  for (const other of listHumanMembers(company.id)) {
+    if (other.id === member.id) continue;
+    const hadPassword = getPasswordHash(other.id) !== null;
+    if (hadPassword) setPasswordHash(other.id, null);
+    const revoked = revokeOtherSessions(other.id);
+    if (hadPassword || revoked > 0) lockedOut.push(other.email);
+  }
+
   const password = config.crewline.adminPassword;
   if (!password) {
     return {
@@ -64,19 +81,20 @@ export function ensureCrewlineOwner(): CrewlineOwnerOutcome {
       email: member.email,
       movedFrom,
       passwordChanged: false,
+      lockedOut,
       reason: "CREWLINE_ADMIN_PASSWORD is not set; the owner password was left unchanged.",
     };
   }
   // The same password on every start is a no-op, so a restart does not sign
   // the owner out. A new password replaces the hash and ends older sessions.
   if (verifyPassword(password, getPasswordHash(member.id))) {
-    return { applied: true, email: member.email, movedFrom, passwordChanged: false };
+    return { applied: true, email: member.email, movedFrom, passwordChanged: false, lockedOut };
   }
   if (!setPasswordHash(member.id, hashPassword(password))) {
     return { applied: false, reason: "Could not save the owner password." };
   }
   const revokedSessions = revokeOtherSessions(member.id);
-  return { applied: true, email: member.email, movedFrom, passwordChanged: true, revokedSessions };
+  return { applied: true, email: member.email, movedFrom, passwordChanged: true, revokedSessions, lockedOut };
 }
 
 function main(): void {
@@ -91,6 +109,9 @@ function main(): void {
         ? `password updated${outcome.revokedSessions ? `, ${outcome.revokedSessions} session(s) revoked` : ""}`
         : "password unchanged",
     );
+    if (outcome.lockedOut && outcome.lockedOut.length > 0) {
+      parts.push(`${outcome.lockedOut.length} other member(s) locked out`);
+    }
     console.log(`[crewline-owner] ${parts.join("; ")}`);
     if (outcome.reason) console.log(`[crewline-owner] ${outcome.reason}`);
   }

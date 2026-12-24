@@ -266,7 +266,8 @@ as **Crewline Company OS** inside Crewline. The console then:
   `owner@crewline.local`) and, when `CREWLINE_ADMIN_PASSWORD` is set, stores its
   hash on every start (`npm run auth:crewline`, also run by the container
   entrypoint). A new password signs older sessions out; an unchanged one does
-  not;
+  not. Every other member keeps its history but loses its password and live
+  sessions, so only the Crewline owner can sign in;
 - uses `https://$CREWLINE_HOST` for absolute links unless `OPENCO_PUBLIC_URL` is
   set, and never falls back to `opencompany.innotel.site`;
 - allows only `CREWLINE_FRAME_ANCESTORS` (for example

@@ -285,7 +285,7 @@ export function getPasswordHash(memberId: string): string | null {
   return r?.password_hash ?? null;
 }
 
-export function setPasswordHash(memberId: string, hash: string): boolean {
+export function setPasswordHash(memberId: string, hash: string | null): boolean {
   const result = getDb()
     .prepare("UPDATE human_members SET password_hash = ? WHERE id = ?")
     .run(hash, memberId);

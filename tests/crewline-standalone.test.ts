@@ -2,11 +2,11 @@ import "./helpers";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
-import { createSession, resolveSessionToken, verifyPassword } from "../src/lib/auth";
+import { createSession, hashPassword, resolveSessionToken, verifyPassword } from "../src/lib/auth";
 import { getBrand } from "../src/lib/brand";
 import { getConfig } from "../src/lib/config";
 import { crewlineHostFrom, frameAncestorsHeader, parseFrameAncestors } from "../src/lib/crewline";
-import { closeDb } from "../src/lib/db";
+import { closeDb, getDb, newId, nowIso } from "../src/lib/db";
 import { getHumanMemberByEmail, getOwner, getPasswordHash } from "../src/lib/domain/repo";
 import { getSsoConfig } from "../src/lib/sso";
 import { proxy } from "../src/proxy";
@@ -211,11 +211,37 @@ test("the boot script moves the owner to the Crewline identity and sets the pass
       AUTHENTIK_CLIENT_SECRET: undefined,
     },
     () => {
+      // Another old owner account with a password and a live session.
+      const oldMemberId = newId("hum");
+      getDb()
+        .prepare(
+          "INSERT INTO human_members (id, company_id, name, email, role, authority, created_at, password_hash) VALUES (?,?,?,?,?,?,?,?)",
+        )
+        .run(
+          oldMemberId,
+          companyId,
+          "Old owner",
+          "old-owner@test-studio.test",
+          "owner",
+          "owner",
+          nowIso(),
+          hashPassword("Old-owner!2026"),
+        );
+      const oldSession = createSession({ companyId, memberId: oldMemberId, userAgent: "test" });
+
       const first = ensureCrewlineOwner();
       assert.equal(first.applied, true);
       assert.equal(first.movedFrom, originalOwner.email);
       assert.equal(first.email, "owner@crewline.local");
       assert.equal(first.passwordChanged, true);
+
+      // Only the Crewline owner can sign in: the other member keeps its history
+      // but loses its password and its live session.
+      assert.deepEqual(first.lockedOut, ["old-owner@test-studio.test"]);
+      assert.equal(getPasswordHash(oldMemberId), null);
+      assert.equal(verifyPassword("Old-owner!2026", getPasswordHash(oldMemberId)), false);
+      assert.equal(resolveSessionToken(oldSession.token), null);
+      assert.ok(getHumanMemberByEmail(companyId, "old-owner@test-studio.test"));
 
       assert.equal(getHumanMemberByEmail(companyId, originalOwner.email), null, "the old owner email is gone");
       const owner = getHumanMemberByEmail(companyId, "owner@crewline.local");
