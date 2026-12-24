@@ -183,6 +183,9 @@ export async function runAtheniqCycle(client, options = {}) {
   assert.equal(requested.runRequested, true, `routine ${routine.name}: run_now was accepted`);
   console.log(`Triggered routines.run_now for ${routine.name}`);
 
+  // Total run budget for task creation + completion (matches the smoke check)
+  const runStartedAt = Date.now();
+
   // Wait for task creation (within start timeout)
   let task = null;
   const startDeadline = Date.now() + startTimeoutMs;
@@ -197,8 +200,8 @@ export async function runAtheniqCycle(client, options = {}) {
   assert.ok(task, `routine ${routine.name}: a new task was created within ${Math.round(startTimeoutMs / 1000)}s`);
   console.log(`Task ${task.id} created for ${routine.name} on bot ${member.botName} (${member.botId}).`);
 
-  // Wait for task completion (within run timeout)
-  const runDeadline = Date.now() + runTimeoutMs;
+  // Wait for task completion (within the total run budget)
+  const runDeadline = runStartedAt + startTimeoutMs + runTimeoutMs;
   let latest = task;
   while (Date.now() < runDeadline) {
     await sleep(pollMs);

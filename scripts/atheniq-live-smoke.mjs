@@ -39,7 +39,9 @@ async function main() {
     runTimeoutMs: RUN_TIMEOUT_MS,
     pollMs: POLL_MS,
   });
-  assert.equal(result.status, "ran", "the smoke check found no runnable AthenIQ staff routine");
+  if (result.status !== "ran") {
+    assert.fail(result.reason ?? `unexpected cycle status: ${result.status}`);
+  }
   console.log(
     "AthenIQ live smoke passed: " +
       JSON.stringify({
