@@ -5,15 +5,28 @@
  *
  * Contains the control client, the preflight (public health, bridge status,
  * staff roster and live model checks), the routine run (idle selection,
- * run_now trigger, task creation wait, task completion wait) and the
- * completion guards (atheniq.operation event with a real bot report and
- * snapshot verification).
+ * run_now trigger, task creation wait, task completion wait), the completion
+ * guards (atheniq.operation event with a real bot report and snapshot
+ * verification) and the brief health-preflight retry used by the scheduler.
  */
 import assert from "node:assert/strict";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 
 export const LIVE_GATEWAY_INSTANCE = "openaiCompat";
+export const DEFAULT_PREFERRED_ROUTINE = "AthenIQ: admissions decisions sweep";
+export const DEFAULT_START_TIMEOUT_MS = 600_000; // 10m
+export const DEFAULT_RUN_TIMEOUT_MS = 900_000; // 15m
+export const DEFAULT_POLL_MS = 5_000;
+// A routine pass is settled in these statuses.
+export const TERMINAL_TASK_STATUSES = ["completed", "failed", "blocked", "cancelled"];
+// The engine's openRoutinePass guard counts these statuses as an open pass.
+export const OPEN_PASS_STATUSES = ["pending", "running", "awaiting_review", "awaiting_approval"];
+// Brief retry for the container boot window: while the public health check
+// answers with the proxy HTML (or fails), retry the cycle quickly instead of
+// waiting for the full schedule interval.
+export const HEALTH_RETRY_DELAY_MS = 5_000;
+export const MAX_HEALTH_RETRIES = 10;
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -90,7 +103,22 @@ export function createControlClient(baseUrl, token) {
   };
 }
 
-async function preflight(client) {
+/**
+ * Poll `probe` every `pollMs` until it returns a value that is not null or
+ * undefined, or until `deadline` passes. Returns the first value, or null.
+ * `sleep` and `now` can be injected so tests can drive the clock.
+ */
+export async function pollUntil(probe, { deadline, pollMs, sleep: sleepFn = sleep, now = Date.now }) {
+  while (now() < deadline) {
+    await sleepFn(pollMs);
+    const value = await probe();
+    if (value != null) return value;
+  }
+  return null;
+}
+
+/** Read-only checks: public health, bridge status, staff roster and bot models. */
+export async function preflight(client) {
   // 1. Public health (ok, backend, live model, worker heartbeat)
   const health = await fetchHealth(client.baseUrl);
   assert.equal(health.liveModel, true, "OpenMaus reports a live model");
@@ -136,88 +164,75 @@ async function preflight(client) {
   return { staff };
 }
 
-export async function runAtheniqCycle(client, options = {}) {
-  const preferredRoutine = options.preferredRoutine ?? "AthenIQ: admissions decisions sweep";
-  const startTimeoutMs = options.startTimeoutMs ?? 600_000; // 10m
-  const runTimeoutMs = options.runTimeoutMs ?? 900_000; // 15m
-  const pollMs = options.pollMs ?? 5_000;
+async function listTasks(client) {
+  return (await client.control("tasks.list")).tasks ?? [];
+}
 
-  // Preflight (read-only, no mutation)
-  const { staff } = await preflight(client);
-  if (staff.length === 0) {
-    return { status: "skipped", reason: "No active AthenIQ staff offices found; skipping this cycle." };
-  }
-
-  // Enabled AthenIQ staff routines
-  const routines = ((await client.control("routines.list")).routines ?? []).filter(
-    (routine) =>
-      typeof routine.name === "string" &&
-      routine.name.startsWith("AthenIQ:") &&
-      (routine.enabled === true || routine.enabled === 1),
+function isEnabledAtheniqRoutine(routine) {
+  return (
+    typeof routine.name === "string" &&
+    routine.name.startsWith("AthenIQ:") &&
+    (routine.enabled === true || routine.enabled === 1)
   );
-  if (routines.length === 0) {
-    return { status: "skipped", reason: "No enabled AthenIQ staff routines found; skipping this cycle." };
-  }
+}
 
-  // Idle routines (no running task with the same title)
-  const tasksBefore = (await client.control("tasks.list")).tasks ?? [];
-  const baselineIds = new Set(tasksBefore.map((task) => task.id));
-  const activeTitles = new Set(
-    tasksBefore.filter((task) => ["pending", "running"].includes(task.status)).map((task) => task.title),
-  );
-  const idle = routines.filter((routine) => !activeTitles.has(routine.name));
+/** True when the routine already has a pass in flight (same guard as the engine). */
+function isOpenPass(task, routine) {
+  if (!OPEN_PASS_STATUSES.includes(task.status)) return false;
+  if (task.title === routine.name) return true;
+  return typeof task.idempotencyKey === "string" && task.idempotencyKey.startsWith(`routine:${routine.id}:`);
+}
+
+/** Pick the preferred idle routine, else the first idle one. Returns { routine, tasksBefore } or { skip }. */
+async function selectRoutine(client, preferredRoutine, log) {
+  const routines = ((await client.control("routines.list")).routines ?? []).filter(isEnabledAtheniqRoutine);
+  if (routines.length === 0) return { skip: "No enabled AthenIQ staff routines found; skipping this cycle." };
+
+  // Idle routines (no open pass with the same title or routine key)
+  const tasksBefore = await listTasks(client);
+  const idle = routines.filter((routine) => !tasksBefore.some((task) => isOpenPass(task, routine)));
   if (idle.length === 0) {
-    return { status: "skipped", reason: "All enabled AthenIQ staff routines already have open tasks; skipping this cycle." };
+    return { skip: "All enabled AthenIQ staff routines already have open tasks; skipping this cycle." };
   }
 
-  console.log(`Found ${idle.length} idle AthenIQ staff routine(s).`);
+  log(`Found ${idle.length} idle AthenIQ staff routine(s).`);
+  return { routine: idle.find((candidate) => candidate.name === preferredRoutine) ?? idle[0], tasksBefore };
+}
 
-  // Pick the preferred idle routine, else the first idle one
-  const routine = idle.find((candidate) => candidate.name === preferredRoutine) ?? idle[0];
-  assert.ok(routine.assigneeId, `routine ${routine.name}: has an assignee`);
-  const member = staff.find((candidate) => candidate.employeeId === routine.assigneeId);
-  assert.ok(member, `routine ${routine.name}: assignee ${routine.assigneeId} is an AthenIQ staff office`);
-
-  // Trigger run_now (same path as manual smoke)
-  const requested = await client.control("routines.run_now", { routineId: routine.id });
-  assert.equal(requested.runRequested, true, `routine ${routine.name}: run_now was accepted`);
-  console.log(`Triggered routines.run_now for ${routine.name}`);
-
-  // Total run budget for task creation + completion (matches the smoke check)
-  const runStartedAt = Date.now();
-
-  // Wait for task creation (within start timeout)
-  let task = null;
-  const startDeadline = Date.now() + startTimeoutMs;
-  while (Date.now() < startDeadline) {
-    await sleep(pollMs);
-    const tasks = (await client.control("tasks.list")).tasks ?? [];
-    task = tasks.find(
-      (candidate) => !baselineIds.has(candidate.id) && candidate.title === routine.name && candidate.assigneeId === routine.assigneeId,
-    );
-    if (task) break;
-  }
-  assert.ok(task, `routine ${routine.name}: a new task was created within ${Math.round(startTimeoutMs / 1000)}s`);
-  console.log(`Task ${task.id} created for ${routine.name} on bot ${member.botName} (${member.botId}).`);
-
-  // Wait for task completion (within the total run budget)
-  const runDeadline = runStartedAt + startTimeoutMs + runTimeoutMs;
-  let latest = task;
-  while (Date.now() < runDeadline) {
-    await sleep(pollMs);
-    const tasks = (await client.control("tasks.list")).tasks ?? [];
-    latest = tasks.find((candidate) => candidate.id === task.id) ?? latest;
-    if (["completed", "failed", "blocked", "cancelled"].includes(latest.status)) break;
-  }
-  assert.equal(
-    latest.status,
-    "completed",
-    `AthenIQ routine task ${task.id} (${routine.name}) ended as ${latest.status}` +
-      (latest.blockedReason ? `: ${latest.blockedReason}` : ""),
+/** Wait for a new task with the routine's title and assignee; returns the task or null. */
+async function waitForNewTask(client, { routine, baselineIds, deadline, pollMs, sleep: sleepFn, now }) {
+  return pollUntil(
+    async () => {
+      const tasks = await listTasks(client);
+      return (
+        tasks.find(
+          (candidate) =>
+            !baselineIds.has(candidate.id) &&
+            candidate.title === routine.name &&
+            candidate.assigneeId === routine.assigneeId,
+        ) ?? null
+      );
+    },
+    { deadline, pollMs, sleep: sleepFn, now },
   );
-  console.log(`Routine ${routine.name} task ${task.id} completed.`);
+}
 
-  // Completion guards: operation event with real bot report + snapshot verification
+/** Wait for the task to reach a terminal status; returns the latest task state. */
+async function waitForTaskEnd(client, { task, deadline, pollMs, sleep: sleepFn, now }) {
+  let latest = task;
+  await pollUntil(
+    async () => {
+      const tasks = await listTasks(client);
+      latest = tasks.find((candidate) => candidate.id === task.id) ?? latest;
+      return TERMINAL_TASK_STATUSES.includes(latest.status) ? latest : null;
+    },
+    { deadline, pollMs, sleep: sleepFn, now },
+  );
+  return latest;
+}
+
+/** Completion guards: operation event with a real bot report and snapshot verification. */
+async function requireOperationEvent(client, task) {
   const operation = await client.control("activity.list", { type: "atheniq.operation", taskId: task.id, limit: 20 });
   const event = (operation.activities ?? []).find(
     (candidate) => candidate.type === "atheniq.operation" && candidate.taskId === task.id,
@@ -235,8 +250,69 @@ export async function runAtheniqCycle(client, options = {}) {
   assert.equal(typeof event.payload?.at, "string", `task ${task.id}: the snapshot timestamp is stored`);
   assert.equal(typeof event.payload?.summary?.courses, "number", `task ${task.id}: the snapshot summary is stored`);
   assert.equal(typeof event.payload?.summary?.programs, "number", `task ${task.id}: the snapshot has program counts`);
+  return event;
+}
 
-  console.log(
+export async function runAtheniqCycle(client, options = {}) {
+  const preferredRoutine = options.preferredRoutine ?? DEFAULT_PREFERRED_ROUTINE;
+  const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
+  const runTimeoutMs = options.runTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const sleepFn = options.sleep ?? sleep;
+  const now = options.now ?? Date.now;
+  const log = options.log ?? console.log;
+
+  // Preflight (read-only, no mutation)
+  const { staff } = await preflight(client);
+  if (staff.length === 0) {
+    return { status: "skipped", reason: "No active AthenIQ staff offices found; skipping this cycle." };
+  }
+
+  const selection = await selectRoutine(client, preferredRoutine, log);
+  if (selection.skip) return { status: "skipped", reason: selection.skip };
+  const { routine, tasksBefore } = selection;
+
+  assert.ok(routine.assigneeId, `routine ${routine.name}: has an assignee`);
+  const member = staff.find((candidate) => candidate.employeeId === routine.assigneeId);
+  assert.ok(member, `routine ${routine.name}: assignee ${routine.assigneeId} is an AthenIQ staff office`);
+
+  // Trigger run_now (same path as manual smoke); the run budget starts here.
+  const requested = await client.control("routines.run_now", { routineId: routine.id });
+  assert.equal(requested.runRequested, true, `routine ${routine.name}: run_now was accepted`);
+  log(`Triggered routines.run_now for ${routine.name}`);
+  const runStartedAt = now();
+
+  // Task creation gets startTimeoutMs; task completion gets the rest of the
+  // total budget (startTimeoutMs + runTimeoutMs), like the original smoke check.
+  const baselineIds = new Set(tasksBefore.map((task) => task.id));
+  const task = await waitForNewTask(client, {
+    routine,
+    baselineIds,
+    deadline: runStartedAt + startTimeoutMs,
+    pollMs,
+    sleep: sleepFn,
+    now,
+  });
+  assert.ok(task, `routine ${routine.name}: a new task was created within ${Math.round(startTimeoutMs / 1000)}s`);
+  log(`Task ${task.id} created for ${routine.name} on bot ${member.botName} (${member.botId}).`);
+
+  const latest = await waitForTaskEnd(client, {
+    task,
+    deadline: runStartedAt + startTimeoutMs + runTimeoutMs,
+    pollMs,
+    sleep: sleepFn,
+    now,
+  });
+  assert.equal(
+    latest.status,
+    "completed",
+    `AthenIQ routine task ${task.id} (${routine.name}) ended as ${latest.status}` +
+      (latest.blockedReason ? `: ${latest.blockedReason}` : ""),
+  );
+  log(`Routine ${routine.name} task ${task.id} completed.`);
+
+  const event = await requireOperationEvent(client, task);
+  log(
     `AthenIQ staff routine ${routine.name} completed successfully (task ${task.id}, ${event.payload.summary.courses} courses, ${event.payload.summary.programs} programs).`,
   );
 
@@ -246,4 +322,27 @@ export async function runAtheniqCycle(client, options = {}) {
   assertLiveModel(member, botAfter, "post-run");
 
   return { status: "ran", routine, member, task, event, bot: botAfter };
+}
+
+/**
+ * Run one AthenIQ cycle and retry it briefly while the public health preflight
+ * fails (the container boot window). Other errors propagate after the last attempt.
+ * `maxHealthRetries` is the number of retries after the first failed attempt.
+ */
+export async function runAtheniqCycleWithHealthRetry(client, options = {}) {
+  const maxHealthRetries = options.maxHealthRetries ?? MAX_HEALTH_RETRIES;
+  const healthRetryDelayMs = options.healthRetryDelayMs ?? HEALTH_RETRY_DELAY_MS;
+  const sleepFn = options.sleep ?? sleep;
+  const log = options.log ?? console.log;
+  let retries = 0;
+  for (;;) {
+    try {
+      return await runAtheniqCycle(client, options);
+    } catch (error) {
+      if (!isHealthPreflightError(error) || retries >= maxHealthRetries) throw error;
+      retries += 1;
+      log(`Health preflight not ready yet; retrying in ${healthRetryDelayMs / 1000}s (attempt ${retries}/${maxHealthRetries}).`);
+      await sleepFn(healthRetryDelayMs);
+    }
+  }
 }

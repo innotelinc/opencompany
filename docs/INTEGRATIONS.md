@@ -186,6 +186,13 @@ without repairing them, triggers one enabled AthenIQ staff routine through
 OpenMausBot, waits for its task, and requires an `atheniq.operation` activity
 event with a real bot report. The Build image workflow runs it before Coolify
 replaces the live container and again on the new container after deploy.
+The smoke check waits up to 30 minutes for its task to appear and 25 minutes
+for the task to finish. The worker runs agent turns inside one tick (up to two
+10-minute runs), and `routines.run_now` only makes the routine due: the task
+is created at the start of the next tick. A busy worker can therefore delay task
+creation past 10 minutes, so the gate keeps the longer budget. When the
+preferred routine already has an open pass, the check falls back to the first
+idle routine.
 
 ## 2. Voice: Telno Echo, Deepgram Aura-2 or a local server
 

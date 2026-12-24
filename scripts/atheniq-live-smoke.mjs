@@ -22,8 +22,14 @@ const TOKEN = (process.env.OPENMAUS_CONTROL_TOKEN ?? "").trim();
 // Prefer the lightest staff routine for the gate; a smoke check should catch
 // broken models or bridges quickly, not wait on the longest review pass.
 const PREFERRED_ROUTINE = process.env.ATHENIQ_SMOKE_ROUTINE?.trim() || "AthenIQ: admissions decisions sweep";
-const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || 900_000;
-const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || 600_000;
+// The worker runs agent turns inside one tick (up to 2 runs, 10 min each) and
+// routines.run_now only makes the routine due: the task is created at the start
+// of the next tick. Task creation can therefore take up to ~25 min while the
+// worker is busy, and a heavy routine pass (for example enrollment and records
+// sweep) can take ~20 min to finish. Budget: 30 min for task creation plus
+// 25 min for completion, 55 min in total. The workflow smoke steps allow 65 min.
+const RUN_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_TIMEOUT_MS) || 1_500_000;
+const START_TIMEOUT_MS = Number(process.env.ATHENIQ_SMOKE_START_MS) || 1_800_000;
 const POLL_MS = Number(process.env.ATHENIQ_SMOKE_POLL_MS) || 5_000;
 
 if (!TOKEN) {
