@@ -3,11 +3,13 @@
  * Shared AthenIQ staff routine logic for scripts/atheniq-staff-scheduler.mjs
  * and scripts/atheniq-live-smoke.mjs.
  *
- * Contains the control client, the preflight (public health, bridge status,
- * staff roster and live model checks), the routine run (idle selection,
- * run_now trigger, task creation wait, task completion wait), the completion
- * guards (atheniq.operation event with a real bot report and snapshot
- * verification) and the brief health-preflight retry used by the scheduler.
+ * Contains the control client (with transient retry for proxy 5xx, timeouts and
+ * dropped connections), the preflight (public health, bridge status, staff
+ * roster and live model checks), the routine run (idle selection, run_now
+ * trigger, task creation wait, task completion wait), the completion guards
+ * (atheniq.operation event with a real bot report and snapshot verification),
+ * the busy fallback (verifyRecentOperation / waitForFreshOperation) and the
+ * boot-window retry (preflightWithRetry / runAtheniqCycleWithHealthRetry).
  */
 import assert from "node:assert/strict";
 
@@ -329,9 +331,14 @@ async function requireOperationEvent(client, task) {
   return event;
 }
 
+function newestOperationEvent(operation) {
+  const events = (operation.activities ?? []).filter((candidate) => candidate.type === "atheniq.operation");
+  return [...events].sort((a, b) => Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? ""))[0] ?? null;
+}
+
 /**
- * Busy fallback for the smoke check: when every enabled routine already has an
- * open pass, no new run can be triggered, so verify the most recent completed
+ * Busy fallback for manual smoke runs: when every enabled routine already has
+ * an open pass, no new run can be triggered, so verify the most recent completed
  * staff operation instead (read-only). The newest atheniq.operation event must
  * pass the same report and snapshot guards and must be recent.
  */
@@ -339,9 +346,8 @@ export async function verifyRecentOperation(client, options = {}) {
   const now = options.now ?? Date.now;
   const maxAgeMs = options.maxAgeMs ?? RECENT_OPERATION_MAX_AGE_MS;
   const operation = await client.control("activity.list", { type: "atheniq.operation", limit: 20 });
-  const events = (operation.activities ?? []).filter((candidate) => candidate.type === "atheniq.operation");
-  assert.ok(events.length > 0, "no completed AthenIQ operation event was recorded");
-  const newest = [...events].sort((a, b) => Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? ""))[0];
+  const newest = newestOperationEvent(operation);
+  assert.ok(newest, "no completed AthenIQ operation event was recorded");
   assertOperationEvent(newest, newest.taskId ?? "unknown");
   const ageMs = now() - Date.parse(newest.createdAt ?? "");
   assert.ok(
@@ -349,6 +355,31 @@ export async function verifyRecentOperation(client, options = {}) {
     `the latest completed AthenIQ operation is older than ${Math.round(maxAgeMs / 60_000)} min`,
   );
   return { event: newest, ageMs };
+}
+
+/**
+ * Busy fallback with fresh evidence: wait until an atheniq.operation event is
+ * recorded at or after `since` (epoch ms), polling until `deadline`. After a
+ * deploy the new container is already live, so an event recorded after that
+ * point was produced by the new worker. Returns null when the deadline passes.
+ */
+export async function waitForFreshOperation(client, options = {}) {
+  const since = options.since;
+  assert.ok(Number.isFinite(since), "waitForFreshOperation needs a valid since timestamp");
+  const deadline = options.deadline ?? Date.now();
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const sleepFn = options.sleep ?? sleep;
+  const now = options.now ?? Date.now;
+  for (;;) {
+    const operation = await client.control("activity.list", { type: "atheniq.operation", limit: 20 });
+    const newest = newestOperationEvent(operation);
+    if (newest && Date.parse(newest.createdAt ?? "") >= since) {
+      assertOperationEvent(newest, newest.taskId ?? "unknown");
+      return { event: newest, ageMs: now() - Date.parse(newest.createdAt ?? "") };
+    }
+    if (now() >= deadline) return null;
+    await sleepFn(pollMs);
+  }
 }
 
 export async function runAtheniqCycle(client, options = {}) {

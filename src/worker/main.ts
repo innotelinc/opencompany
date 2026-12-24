@@ -179,5 +179,8 @@ async function main() {
 
 main().catch((error) => {
   console.error(error);
-  process.exitCode = 1;
+  // The heartbeat timer is already running by now. Exit the process so the
+  // container supervisor restarts the worker instead of leaving a live timer
+  // behind a worker that never ticks again.
+  process.exit(1);
 });

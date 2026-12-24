@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,6 +15,7 @@ import {
   runAtheniqCycle,
   runAtheniqCycleWithHealthRetry,
   verifyRecentOperation,
+  waitForFreshOperation,
 } from "../scripts/atheniq-live-lib.mjs";
 
 // The shared AthenIQ lib is plain .mjs; its inferred types are loose, so the
@@ -401,6 +403,113 @@ test("runAtheniqCycle fails when the operation report is only a placeholder", ()
 // Busy fallback, transient answers and the boot window
 // ---------------------------------------------------------------------------
 
+/** Run the smoke script as a child process against the mock app. */
+function runSmoke(app: MockApp, env: Record<string, string> = {}): Promise<{ code: number | null; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(process.cwd(), "scripts", "atheniq-live-smoke.mjs")], {
+      env: {
+        ...process.env,
+        OPENCOMPANY_URL: app.url,
+        OPENMAUS_CONTROL_TOKEN: "test-token",
+        ATHENIQ_SMOKE_POLL_MS: "20",
+        ATHENIQ_SMOKE_START_MS: "60",
+        ATHENIQ_SMOKE_TIMEOUT_MS: "60",
+        ...env,
+      },
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += String(chunk)));
+    child.stderr.on("data", (chunk) => (output += String(chunk)));
+    child.on("close", (code) => resolve({ code, output }));
+  });
+}
+
+test("waitForFreshOperation accepts an event recorded at or after since", () =>
+  withMock(async (app) => {
+    const result = (await waitForFreshOperation(clientFor(app), {
+      since: Date.parse("2026-12-24T00:00:00.000Z"),
+      deadline: 0,
+      pollMs: 100,
+      now: () => Date.parse("2026-12-24T00:05:00.000Z"),
+      sleep: async () => {},
+    })) as Rec;
+    assert.equal(result.event.id, "act_1");
+  }));
+
+test("waitForFreshOperation polls until an event recorded at or after since appears", () =>
+  withMock(async (app) => {
+    const base = operationEvent();
+    const stale = { ...base, id: "act_old", createdAt: "2026-12-24T00:00:00.000Z" };
+    const fresh = { ...base, id: "act_new", createdAt: "2026-12-24T01:00:00.000Z" };
+    let calls = 0;
+    app.handlers["activity.list"] = () => {
+      calls += 1;
+      return json({ ok: true, activities: calls < 3 ? [stale] : [fresh, stale] });
+    };
+    const clock = fakeClock(0);
+    const result = (await waitForFreshOperation(clientFor(app), {
+      since: Date.parse("2026-12-24T00:30:00.000Z"),
+      deadline: Date.parse("2026-12-24T01:00:00.000Z"),
+      pollMs: 100,
+      now: clock.now,
+      sleep: clock.sleep,
+    })) as Rec;
+    assert.equal(result.event.id, "act_new");
+    assert.equal(calls, 3);
+    assert.equal(clock.now(), 200);
+  }));
+
+test("waitForFreshOperation returns null at the deadline without a fresh event", () =>
+  withMock(async (app) => {
+    const stale = { ...operationEvent(), createdAt: "2026-12-24T00:00:00.000Z" };
+    app.handlers["activity.list"] = () => json({ ok: true, activities: [stale] });
+    const clock = fakeClock(0);
+    const result = await waitForFreshOperation(clientFor(app), {
+      since: Date.parse("2026-12-24T00:30:00.000Z"),
+      deadline: 250,
+      pollMs: 100,
+      now: clock.now,
+      sleep: clock.sleep,
+    });
+    assert.equal(result, null);
+    assert.equal(clock.now(), 300);
+    assert.equal(app.requests.filter((action) => action === "activity.list").length, 4);
+  }));
+
+test("the smoke script stops after the read-only preflight when ATHENIQ_SMOKE_PREFLIGHT_ONLY is set", () =>
+  withMock(async (app) => {
+    const { code, output } = await runSmoke(app, { ATHENIQ_SMOKE_PREFLIGHT_ONLY: "1" });
+    assert.equal(code, 0, output);
+    assert.match(output, /AthenIQ live preflight passed/);
+    assert.doesNotMatch(output, /AthenIQ live smoke passed/);
+    assert.ok(!app.requests.includes("routines.run_now"), "the preflight must not trigger a routine");
+  }));
+
+test("the smoke script verifies a fresh operation when every routine is busy", () =>
+  withMock(async (app) => {
+    app.state.extraTasks = [
+      { id: "task_a", title: PREFERRED, assigneeId: "emp_1", status: "pending" },
+      { id: "task_b", title: FALLBACK, assigneeId: "emp_1", status: "pending" },
+    ];
+    const { code, output } = await runSmoke(app, { ATHENIQ_SMOKE_SINCE: "2026-12-23T23:59:00.000Z" });
+    assert.equal(code, 0, output);
+    assert.match(output, /"busy":true/);
+    assert.match(output, /"fresh":true/);
+    assert.ok(!app.requests.includes("routines.run_now"), "a busy cycle must not trigger a routine");
+  }));
+
+test("the smoke script fails when no operation is recorded after ATHENIQ_SMOKE_SINCE", () =>
+  withMock(async (app) => {
+    app.state.extraTasks = [
+      { id: "task_a", title: PREFERRED, assigneeId: "emp_1", status: "pending" },
+      { id: "task_b", title: FALLBACK, assigneeId: "emp_1", status: "pending" },
+    ];
+    const { code, output } = await runSmoke(app, { ATHENIQ_SMOKE_SINCE: "2026-12-24T06:00:00.000Z" });
+    assert.notEqual(code, 0);
+    assert.match(output, /no completed operation was recorded after 2026-12-24T06:00:00\.000Z/);
+    assert.ok(!app.requests.includes("routines.run_now"));
+  }));
+
 test("verifyRecentOperation accepts the newest completed operation event", () =>
   withMock(async (app) => {
     const result = (await verifyRecentOperation(clientFor(app), {
@@ -656,5 +765,13 @@ test("the workflow preflights before deploy and runs the full smoke after it wit
   assert.ok(
     preflightTimeout && Number(preflightTimeout[1]) < Number(timeout[1]),
     "the preflight step has a shorter timeout",
+  );
+  assert.ok(
+    routineSteps[0].includes("ATHENIQ_SMOKE_SINCE="),
+    "the post-deploy smoke records the step start time so only a fresh operation passes",
+  );
+  assert.ok(
+    !preflightSteps[0].includes("ATHENIQ_SMOKE_SINCE"),
+    "the preflight step does not wait for a fresh operation",
   );
 });

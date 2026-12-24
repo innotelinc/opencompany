@@ -12,11 +12,14 @@
  * With ATHENIQ_SMOKE_PREFLIGHT_ONLY=1 it stops after the read-only preflight
  * (health, bridge snapshot, roster, bot models), which is the fast gate before
  * a deploy. When every enabled routine already has an open pass, the full check
- * verifies the latest completed staff operation instead of failing.
+ * verifies a completed staff operation instead of failing: with
+ * ATHENIQ_SMOKE_SINCE (ISO time, set after the deploy) it waits for an event
+ * recorded at or after that time; without it, the latest recent event is used.
  *
  * Required: OPENMAUS_CONTROL_TOKEN (same bearer as /api/openmaus/control).
  * Optional: OPENCOMPANY_URL, ATHENIQ_SMOKE_ROUTINE, ATHENIQ_SMOKE_TIMEOUT_MS,
- * ATHENIQ_SMOKE_POLL_MS, ATHENIQ_SMOKE_START_MS, ATHENIQ_SMOKE_PREFLIGHT_ONLY.
+ * ATHENIQ_SMOKE_POLL_MS, ATHENIQ_SMOKE_START_MS, ATHENIQ_SMOKE_PREFLIGHT_ONLY,
+ * ATHENIQ_SMOKE_SINCE.
  * The preflight, run and completion-guard logic lives in atheniq-live-lib.mjs.
  */
 import assert from "node:assert/strict";
@@ -28,6 +31,7 @@ import {
   preflightWithRetry,
   runAtheniqCycleWithHealthRetry,
   verifyRecentOperation,
+  waitForFreshOperation,
 } from "./atheniq-live-lib.mjs";
 
 const BASE_URL = (process.env.OPENCOMPANY_URL?.trim() || "https://opencompany.innotel.site").replace(/\/+$/, "");
@@ -47,6 +51,7 @@ const PREFLIGHT_ONLY = ["1", "true", "yes"].includes(
     .trim()
     .toLowerCase(),
 );
+const SINCE = process.env.ATHENIQ_SMOKE_SINCE?.trim() || "";
 
 if (!TOKEN) {
   console.error("AthenIQ live smoke failed: OPENMAUS_CONTROL_TOKEN is not set.");
@@ -67,13 +72,25 @@ async function main() {
     pollMs: POLL_MS,
   });
   if (result.status === "skipped" && result.code === "busy") {
-    console.log(`${result.reason} Verifying the latest completed AthenIQ staff operation instead.`);
-    const { event, ageMs } = await verifyRecentOperation(client);
+    console.log(`${result.reason} Verifying a completed AthenIQ staff operation instead.`);
+    const since = SINCE ? Date.parse(SINCE) : NaN;
+    if (SINCE && !Number.isFinite(since)) assert.fail(`ATHENIQ_SMOKE_SINCE is not a valid timestamp: ${SINCE}`);
+    const budgetMs = START_TIMEOUT_MS + RUN_TIMEOUT_MS;
+    const verification = SINCE
+      ? await waitForFreshOperation(client, { since, deadline: Date.now() + budgetMs, pollMs: POLL_MS })
+      : await verifyRecentOperation(client);
+    if (!verification) {
+      assert.fail(
+        `All AthenIQ staff routines are busy and no completed operation was recorded after ${SINCE} within ${Math.round(budgetMs / 60_000)} min.`,
+      );
+    }
+    const { event, ageMs } = verification;
     console.log(
       "AthenIQ live smoke passed: " +
         JSON.stringify({
           ok: true,
           busy: true,
+          fresh: Boolean(SINCE),
           activityId: event.id,
           taskId: event.taskId,
           ageMinutes: Math.round(ageMs / 60_000),
