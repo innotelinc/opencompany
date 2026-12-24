@@ -15,9 +15,9 @@ import { hashPassword, revokeOtherSessions, verifyPassword } from "../src/lib/au
 import { getConfig } from "../src/lib/config";
 import { closeDb } from "../src/lib/db";
 import {
+  findOwner,
   getCompanyBySlug,
   getHumanMemberByEmail,
-  getOwner,
   getPasswordHash,
   listHumanMembers,
   setHumanMemberIdentity,
@@ -52,8 +52,11 @@ export function ensureCrewlineOwner(): CrewlineOwnerOutcome {
   let movedFrom: string | undefined;
   if (!member) {
     // A previous deployment signed in with the old owner address. Move that
-    // single owner to the Crewline identity, as the dedicated workspace does.
-    const owner = getOwner(company.id);
+    // workspace owner to the Crewline identity, as the dedicated workspace does.
+    const owner = findOwner(company.id);
+    if (!owner) {
+      return { applied: false, reason: "The company has no human member yet. Run npm run db:seed first." };
+    }
     movedFrom = owner.email;
     if (!setHumanMemberIdentity(owner.id, { email, name: "Crewline workspace owner" })) {
       return { applied: false, reason: "Could not move the owner account." };

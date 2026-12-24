@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { getBrand } from "@/lib/brand";
 import { approvalLinkByToken, decisionForLink } from "@/lib/domain/approvals";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Approval — OPENco.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: `Approval — ${getBrand().name}` };
+}
 
 /**
  * Where an approval email lands. It shows the exact action again, so the click in

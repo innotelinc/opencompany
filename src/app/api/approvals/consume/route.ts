@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { approveDecision } from "@/lib/domain/decisions";
 import { approvalLinkByToken, consumeApprovalLink, decisionForLink } from "@/lib/domain/approvals";
+import { publicOrigin } from "@/lib/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,24 +12,27 @@ export const dynamic = "force-dynamic";
  * message cannot approve the work it was sent about.
  */
 export async function POST(request: Request) {
+  // Redirects go to the public origin: request.url behind the proxy is the
+  // internal container address, which the owner's browser cannot open.
+  const origin = publicOrigin(request.headers);
   const form = await request.formData().catch(() => null);
   const token = String(form?.get("token") ?? "");
   const link = approvalLinkByToken(token);
   if (!link) {
-    return NextResponse.redirect(new URL("/approvals/invalid", request.url), 303);
+    return NextResponse.redirect(new URL("/approvals/invalid", origin), 303);
   }
   if (link.usedAt) {
-    return NextResponse.redirect(new URL(`/approvals/${encodeURIComponent(token)}`, request.url), 303);
+    return NextResponse.redirect(new URL(`/approvals/${encodeURIComponent(token)}`, origin), 303);
   }
   const decision = decisionForLink(link);
   if (!decision) {
-    return NextResponse.redirect(new URL("/approvals/invalid", request.url), 303);
+    return NextResponse.redirect(new URL("/approvals/invalid", origin), 303);
   }
 
   // Spend the link first: two clicks on one message must not produce two approvals.
   const spent = consumeApprovalLink(token);
   if (!spent) {
-    return NextResponse.redirect(new URL(`/approvals/${encodeURIComponent(token)}`, request.url), 303);
+    return NextResponse.redirect(new URL(`/approvals/${encodeURIComponent(token)}`, origin), 303);
   }
 
   const result = approveDecision({
@@ -39,5 +43,5 @@ export async function POST(request: Request) {
     submittedAction: decision.action,
   });
   const target = result.ok ? "/approvals/done" : `/approvals/${encodeURIComponent(token)}`;
-  return NextResponse.redirect(new URL(target, request.url), 303);
+  return NextResponse.redirect(new URL(target, origin), 303);
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { revokeSession, SESSION_COOKIE, sessionIdentityToken } from "@/lib/auth";
 import { endSessionUrl, getSsoConfig, originFromHeaders } from "@/lib/sso";
+import { publicOrigin } from "@/lib/origin";
 import { unexpected } from "@/lib/api";
 
 export const runtime = "nodejs";
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   try {
     const { logoutUrl } = await signOut(request);
-    const target = logoutUrl ?? `${getSsoConfig()?.publicUrl ?? new URL(request.url).origin}/signin`;
+    const target = logoutUrl ?? `${publicOrigin(request.headers)}/signin`;
     return forgetSession(NextResponse.redirect(target));
   } catch (error) {
     return unexpected(error);

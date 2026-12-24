@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { tryGetSession } from "@/lib/session";
+import { getBrand } from "@/lib/brand";
 import { getConfig, liveModelConfigured } from "@/lib/config";
 import {
   listActivity,
@@ -586,7 +587,7 @@ export default async function AdministrationPage() {
 
         <Panel title="Licensing and dependency path" hint="Read docs/LICENSING.md">
           <p className="small muted">
-            OPENco. is MIT-licensed application code, written for this project. It uses CopilotKit packages
+            {getBrand().name} is MIT-licensed application code, written for this project. It uses CopilotKit packages
             (MIT, pinned 1.93.1) for chat and AG-UI interaction, Next.js (MIT) and better-sqlite3 (MIT).
           </p>
           <p className="small muted">

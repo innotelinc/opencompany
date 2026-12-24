@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getDb, newId, nowIso, sha256 } from "@/lib/db";
+import { getBrand } from "@/lib/brand";
 import { getConfig } from "@/lib/config";
 import { getDecision, getOwner, listDecisions, recordActivity } from "@/lib/domain/repo";
 import { sendMail, smtpConfigured } from "@/lib/mail";
@@ -216,7 +217,7 @@ export function buildApprovalEmail(decision: Decision, url: string): { subject: 
 
   const html = [
     "<div style=\"font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;color:#1c1f1b;max-width:560px\">",
-    `<p style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#6b6f66;margin:0 0 6px">OPENco. · approval needed</p>`,
+    `<p style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#6b6f66;margin:0 0 6px">${escapeHtml(getBrand().name)} · approval needed</p>`,
     `<h1 style="font-size:20px;margin:0 0 8px">${escapeHtml(decision.title)}</h1>`,
     `<p style="margin:0 0 14px;line-height:1.5">${escapeHtml(decision.businessReason)}</p>`,
     `<p style="font-size:13px;color:#6b6f66;margin:0 0 16px">${escapeHtml(decision.kind.replace(/_/g, " "))} · risk ${escapeHtml(decision.risk)}</p>`,

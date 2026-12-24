@@ -262,8 +262,9 @@ as **Crewline Company OS** inside Crewline. The console then:
 - shows Crewline branding, page titles and Company OS text;
 - signs in only with the local owner password — Authentik SSO is off, even when
   its variables are still set;
-- moves the single owner account to `CREWLINE_ADMIN_EMAIL` (default
-  `owner@crewline.local`) and, when `CREWLINE_ADMIN_PASSWORD` is set, stores its
+- moves the workspace owner account (the oldest human member) to
+  `CREWLINE_ADMIN_EMAIL` (default `owner@crewline.local`) and, when
+  `CREWLINE_ADMIN_PASSWORD` is set, stores its
   hash on every start (`npm run auth:crewline`, also run by the container
   entrypoint). A new password signs older sessions out; an unchanged one does
   not. Every other member keeps its history but loses its password and live

@@ -9,6 +9,7 @@ import {
   SSO_STATE_COOKIE,
   SSO_STATE_TTL_SECONDS,
 } from "@/lib/sso";
+import { publicOrigin } from "@/lib/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const config = getSsoConfig();
   if (!config) {
-    return NextResponse.redirect(new URL("/signin?error=not_configured", request.url));
+    return NextResponse.redirect(new URL("/signin?error=not_configured", publicOrigin(request.headers)));
   }
 
   // The browser must come back to the name it used — the deployment has more than one

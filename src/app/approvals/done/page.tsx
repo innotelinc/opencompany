@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { getBrand } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Approved — OPENco.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: `Approved — ${getBrand().name}` };
+}
 
 export default function ApprovalDonePage() {
   return (

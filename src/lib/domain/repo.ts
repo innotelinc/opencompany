@@ -300,19 +300,18 @@ export function setHumanMemberIdentity(memberId: string, input: { email: string;
   return result.changes > 0;
 }
 
-export function getOwner(companyId: string): HumanMember {
+/** The oldest human member, or null when the company has none yet. */
+export function findOwner(companyId: string): HumanMember | null {
   const r = getDb()
     .prepare("SELECT * FROM human_members WHERE company_id = ? ORDER BY created_at LIMIT 1")
     .get(companyId);
-  if (!r) throw new Error(`No human member for company ${companyId}`);
-  return {
-    id: row<any>(r).id,
-    companyId: row<any>(r).company_id,
-    name: row<any>(r).name,
-    email: row<any>(r).email,
-    role: row<any>(r).role,
-    authority: row<any>(r).authority,
-  };
+  return r ? mapHumanMember(r) : null;
+}
+
+export function getOwner(companyId: string): HumanMember {
+  const owner = findOwner(companyId);
+  if (!owner) throw new Error(`No human member for company ${companyId}`);
+  return owner;
 }
 
 export function setCompanyHalted(companyId: string, halted: boolean, reason: string): void {

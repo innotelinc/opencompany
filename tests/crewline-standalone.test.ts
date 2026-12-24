@@ -8,6 +8,7 @@ import { getConfig } from "../src/lib/config";
 import { crewlineHostFrom, frameAncestorsHeader, parseFrameAncestors } from "../src/lib/crewline";
 import { closeDb, getDb, newId, nowIso } from "../src/lib/db";
 import { getHumanMemberByEmail, getOwner, getPasswordHash } from "../src/lib/domain/repo";
+import { publicOrigin } from "../src/lib/origin";
 import { getSsoConfig } from "../src/lib/sso";
 import { proxy } from "../src/proxy";
 import { seedCompany } from "../scripts/seed";
@@ -111,6 +112,9 @@ test("without CREWLINE_HOST the console keeps the OPENco. brand and Authentik si
 
       assert.equal(getSsoConfig()?.issuer, "https://auth.innotel.us/application/o/openco/");
 
+      // An internal request URL never becomes a browser redirect target.
+      assert.equal(publicOrigin(new Headers({ host: "localhost:3000" })), "https://opencompany.innotel.site");
+
       const response = proxy(new NextRequest("https://opencompany.innotel.site/signin"));
       assert.equal(response.headers.get("content-security-policy"), null);
       const login = proxy(new NextRequest("https://opencompany.innotel.site/login"));
@@ -148,6 +152,17 @@ test("CREWLINE_HOST switches to Crewline branding, local sign-in and Crewline fr
       assert.equal(config.integrations.openmaus.publicUrl, "https://opencompany.innotel.tech");
 
       assert.equal(getSsoConfig(), null, "Authentik SSO is off in Crewline mode even when its variables are set");
+
+      // Sign-out and approval redirects go to the public Crewline host, not to the
+      // internal request URL the proxy forwards.
+      assert.equal(
+        publicOrigin(new Headers({ host: "localhost:3000", "x-forwarded-proto": "https" })),
+        "https://opencompany.innotel.tech",
+      );
+      assert.equal(
+        publicOrigin(new Headers({ host: "opencompany.innotel.tech", "x-forwarded-proto": "https" })),
+        "https://opencompany.innotel.tech",
+      );
 
       const brand = getBrand();
       assert.equal(brand.key, "crewline");
@@ -285,4 +300,22 @@ test("the boot script does nothing outside Crewline mode or when the company is 
       assert.match(missing.reason ?? "", /does not exist/i);
     },
   );
+
+  // A company with no human member yet must not crash the boot script.
+  const emptyCompanyId = newId("co");
+  getDb()
+    .prepare("INSERT INTO companies (id, slug, name, mission, operating_principles, created_at) VALUES (?,?,?,?,?,?)")
+    .run(emptyCompanyId, "empty-company", "Empty company", "", "", nowIso());
+  try {
+    withEnv(
+      { CREWLINE_HOST: "opencompany.innotel.tech", OPENCOMPANY_COMPANY_SLUG: "empty-company" },
+      () => {
+        const empty = ensureCrewlineOwner();
+        assert.equal(empty.applied, false);
+        assert.match(empty.reason ?? "", /no human member/i);
+      },
+    );
+  } finally {
+    getDb().prepare("DELETE FROM companies WHERE id = ?").run(emptyCompanyId);
+  }
 });

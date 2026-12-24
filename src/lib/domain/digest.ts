@@ -1,3 +1,4 @@
+import { getBrand } from "@/lib/brand";
 import { getDb } from "@/lib/db";
 import { budgetSnapshot } from "@/lib/domain/budget";
 import {
@@ -120,7 +121,7 @@ export function buildDailyDigest(companyId: string, now: Date = new Date()): Dai
   }
   lines.push("");
   lines.push("---");
-  lines.push("Sent by OPENco. Open the console to act on any item.");
+  lines.push(`Sent by ${getBrand().name}. Open the console to act on any item.`);
 
   return {
     generatedAt: now.toISOString(),

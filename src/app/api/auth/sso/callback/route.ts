@@ -13,6 +13,7 @@ import {
   SSO_STATE_COOKIE,
   verifyIdToken,
 } from "@/lib/sso";
+import { publicOrigin } from "@/lib/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,8 +36,7 @@ function back(base: string, reason: string) {
 export async function GET(request: NextRequest) {
   const config = getSsoConfig();
   if (!config) {
-    const fallback = new URL("/signin?error=not_configured", request.url);
-    return NextResponse.redirect(fallback);
+    return NextResponse.redirect(new URL("/signin?error=not_configured", publicOrigin(request.headers)));
   }
 
   // The browser has to land back on the name it started on: the deployment answers on

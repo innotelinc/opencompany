@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { getBrand } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Link not valid — OPENco.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: `Link not valid — ${getBrand().name}` };
+}
 
 export default function ApprovalInvalidPage() {
   return (

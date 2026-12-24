@@ -83,6 +83,11 @@ export default async function SignInPage({
               <span className="mono tiny">{email}</span>.
             </p>
             <SignInForm defaultEmail={email} nextPath={nextPath} />
+            {message ? (
+              <p className="tiny" style={{ color: "var(--danger)", margin: "12px 0 0" }} role="alert">
+                {message}
+              </p>
+            ) : null}
             <p className="tiny faint" style={{ marginTop: 14, marginBottom: 0 }}>
               {config.crewline.enabled ? (
                 <>

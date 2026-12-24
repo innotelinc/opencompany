@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { frameAncestorsHeader, parseFrameAncestors } from "@/lib/crewline";
+import { getConfig } from "@/lib/config";
+import { frameAncestorsHeader } from "@/lib/crewline";
 
 /**
  * First gate for every request: does the browser even claim a session, and is a
@@ -52,7 +53,7 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // In Crewline-only mode only Crewline (and this console itself) may frame
   // the pages. Without CREWLINE_FRAME_ANCESTORS the console sets no policy, as before.
-  const framePolicy = frameAncestorsHeader(parseFrameAncestors(process.env.CREWLINE_FRAME_ANCESTORS));
+  const framePolicy = frameAncestorsHeader(getConfig().crewline.frameAncestors);
   const pass = () => {
     const response = NextResponse.next();
     if (framePolicy) response.headers.set("Content-Security-Policy", framePolicy);
