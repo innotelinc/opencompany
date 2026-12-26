@@ -75,7 +75,54 @@ OpenMaus bots do not only run employee work. They can drive the whole company:
    | Header | `Authorization` = `Bearer <OPENMAUS_CONTROL_TOKEN>` |
 
    OpenMausBot tests the handshake and lists the tools. Give the bot access to
-   that server under its Access settings.
+   that server under its Access settings. Run the **Test** button from that card; it
+   starts the server (the bot's compute box, where turns are boxed) with a short-lived
+   access token and lists the tools, like a real bot turn. One that refuses the keys
+   (HTTP 401 or 403) shows **Fix the keys**; one that answers stays off only until its
+   tools load, which may take a minute for a remote server like this one.
+
+   Leave the **Only for me** switch off unless this server is for one specific bot: in
+   OpenMausBot every bot reaches an enabled team server unless its bot record lists only
+   specific server names. Here every AthenIQ staff bot is on the same OpenCompany data
+   directory and uses the same control bearer, so the whole staff get it.
+
+   Leave the server on. It turns on and off only from its card in **Plugins → MCP
+   servers**; the app does not turn it off, and `openmausbot serve` does not manage it.
+
+2. The MCP server entry is persisted inside the OpenMausBot data directory. To keep a
+   fresh OpenMausBot install configured the same way (for example a `docker rm`
+   followed by `docker run`, or a data-directory restore), add a `mcpServers` block to
+   the data directory's `config.json` under the same key header:
+
+   ```json
+   {
+     "openaiCompat": { "key": "", "url": "https://gateway.innotel.us/v1" },
+     "mcpServers": {
+       "opencompany": {
+         "type": "http",
+         "url": "https://opencompany.innotel.site/api/mcp",
+         "headers": { "Authorization": "Bearer <OPENMAUS_CONTROL_TOKEN>" },
+         "enabled": true
+       }
+     }
+   }
+   ```
+
+   `config.json` lives in the root of the data directory (for example
+   `/root/.openmausbot/config.json`). OpenMausBot reads it at startup and persists any
+   changes a bot or the owner makes through its own MCP card. The header is write-only:
+   never paste the token value itself here — the bearer in the app environment is fine.
+   Keep the ICP-style block (including the `enabled` flag) intact; removing `enabled` keeps
+   the server listed but off until tested again.
+
+   OpenMausBot runs on the same data directory it was built for, and starts through its own
+   container entrypoint (`dist-server/server-launcher.js`) which clears a stale data-directory
+   lease of an earlier run of the same container at startup (same hostname, same boot, new pid
+   namespace). This is why `docker restart openmausbot` starts cleanly on i5: the container keeps
+   its hostname and clears the dead lease, and the run or restore keeps the `mcpServers` block.
+   Re-adding the block only matters when the hostname changes (for example after a
+   `docker rm` then `docker run` that gives the container a Docker-managed hostname), or when
+   the data directory is replaced wholesale.
 
 3. The same control surface is available as plain JSON for scripts at
    `POST https://opencompany.innotel.site/api/openmaus/control` with body
@@ -130,7 +177,7 @@ institution admin token and exposes one snapshot read and an allow-listed
 action surface; OpenCompany never holds the institution token itself.
 
 ```bash
-ATHENIQ_MCP_URL=http://192.168.1.52:8811   # base URL, without /mcp or /atheniq
+ATHENIQ_MCP_URL=http://192.168.1.53:8811   # base URL, without /mcp or /atheniq
 ATHENIQ_MCP_TOKEN=<same bearer as atheniq-mcp>
 OPENCOMPANY_ATHENIQ_TIMEOUT_MS=30000
 OPENCOMPANY_ATHENIQ_STAFF=1                # default when the bridge is configured
@@ -179,6 +226,28 @@ For `design_brief`, set `OPENCO_MCP_URL=https://opencompany.innotel.site/api`
 and `OPENCO_MCP_TOKEN=<OPENMAUS_CONTROL_TOKEN>` on `atheniq-mcp`. OpenCompany
 exposes `GET /api/company` (snapshot) and `POST /api/company/action`
 (`assign_task`) for that bridge with the control bearer or an owner session.
+
+### Bot access after a rebuild or data restore
+
+The AthenIQ staff settings are company policy inside OpenMausBot's data directory, not in
+this repository. If either the OpenMausBot installation or its data directory is replaced, run
+these checks before treating the staff site as connected:
+
+1. **MCP server.** `GET https://bot.innotel.site/api/mcp/servers` must return a server
+   named `opencompany` with `enabled: true` and a header `Authorization: Bearer
+   <OPENMAUS_CONTROL_TOKEN>`. If it is missing, add the `mcpServers` block above to
+   `config.json` and restart OpenMausBot; the restart also clears any stale data-directory
+   lease.
+2. **Bot access.** For each OpenMausBot staff bot, `GET
+   https://bot.innotel.site/api/bots/<botId>/mcp-servers` must show the `opencompany`
+   server with `on: true`. Only add to a bot's list when you want it to use specific
+   servers and nothing else; the team server is on for every bot by default.
+3. **Data-directory lease.** If OpenMausBot still refuses to start with a data-directory
+   lease error, the container's entry point is clearing the stale lease of an earlier run
+   of the same container (same hostname, same boot, different pid namespace). Do not
+   delete the lease file unless no other OpenMausBot server that shares this data
+   directory is running — deleting it can split two servers between two containers. A
+   clean start clears it automatically.
 
 `npm run smoke:atheniq` is the live staff check. With `OPENMAUS_CONTROL_TOKEN`
 set, it reads the AthenIQ bridge snapshot, staff roster, bindings and bot models
@@ -356,6 +425,37 @@ The five upstream templates are pinned as git submodules under `upstream/`
 (`npm run upstream:init`). `/marketplace` and `GET /api/marketplace` list them
 with license, revision and checkout state; the catalogue lives in
 `src/lib/domain/upstream.ts`. CopilotKit Intelligence is not used or required.
+
+## 8. Operational details that survive a rebuild, restart or data restore
+
+Two things about this integration do not live in this repository and can come back if a
+rebuild, a `docker restart`, or a data-directory restore is done carelessly. Document them
+once here rather than re-deriving them from OpenMausBot internals.
+
+### 8a. OpenCompany MCP server in OpenMausBot
+
+The MCP server is persisted in the OpenMausBot data directory (a `config.json` `mcpServers`
+block), not in this repository. It has to be re-added or the config block kept across container
+rebuilds and data restores, and the team server is on for every bot by default. When it is
+missing, the AthenIQ staff bots cannot reach AthenIQ through OpenMausBot and will answer that
+the OpenCompany AthenIQ connection is unavailable even when the upstream AthenIQ bridge is up.
+
+### 8b. OpenMausBot's data-directory lease
+
+OpenMausBot uses a single `openmausbot-server.lease` file inside the data directory to decide
+whether to start. On a modern Linux host it keeps a live server from starting twice. In a Docker
+container with host networking it clears a stale lease of an earlier run of the same container at
+start (via its container entrypoint), so `docker restart` starts cleanly. A plain `docker rm`
+then `docker run` also starts cleanly when the new container keeps the same hostname. If a
+data-directory lease error appears, do not delete the lease file unless no other OpenMausBot
+server that shares the same data directory is running — that can split two servers between two
+containers. The entrypoint check in this repository's `bots/openmausbot/start.sh` does that
+checking for you; it keeps the lease alone when a live server answers and otherwise execs the
+OpenMausBot launcher.
+
+A new OpenMausBot install whose hostname matches the saved data directory keeps both the lease
+behaviour and the `mcpServers` block. A new install whose hostname differs must re-add the block
+or use the MCP card.
 
 ## Repository note
 
