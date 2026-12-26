@@ -17,9 +17,10 @@ import { cleanup } from "./helpers";
 
 /**
  * Crewline-only mode: when CREWLINE_HOST is set the console is Crewline Company
- * OS — Crewline branding, local owner password sign-in (no Authentik), links
- * on the Crewline host, Crewline-only framing, and an owner account kept on
- * CREWLINE_ADMIN_EMAIL / CREWLINE_ADMIN_PASSWORD.
+ * OS — Crewline branding, links on the Crewline host, Crewline-only framing,
+ * and an owner account kept on CREWLINE_ADMIN_EMAIL / CREWLINE_ADMIN_PASSWORD.
+ * Sign-in follows Authentik SSO when its three values are set, in Crewline mode
+ * too; the local owner password is used only when they are absent.
  */
 const KEYS = [
   "CREWLINE_HOST",
@@ -129,7 +130,7 @@ test("without CREWLINE_HOST the console keeps the OPENco. brand and Authentik si
   );
 });
 
-test("CREWLINE_HOST switches to Crewline branding, local sign-in and Crewline framing", () => {
+test("CREWLINE_HOST switches to Crewline branding and framing and keeps Authentik sign-in", () => {
   withEnv(
     {
       CREWLINE_HOST: "https://opencompany.innotel.tech/",
@@ -151,7 +152,11 @@ test("CREWLINE_HOST switches to Crewline branding, local sign-in and Crewline fr
       assert.equal(config.publicUrl, "https://opencompany.innotel.tech");
       assert.equal(config.integrations.openmaus.publicUrl, "https://opencompany.innotel.tech");
 
-      assert.equal(getSsoConfig(), null, "Authentik SSO is off in Crewline mode even when its variables are set");
+      assert.equal(
+        getSsoConfig()?.issuer,
+        "https://auth.innotel.us/application/o/openco/",
+        "Authentik SSO stays on in Crewline mode when its variables are set",
+      );
 
       // Sign-out and approval redirects go to the public Crewline host, not to the
       // internal request URL the proxy forwards.
@@ -191,7 +196,7 @@ test("CREWLINE_HOST switches to Crewline branding, local sign-in and Crewline fr
   );
 });
 
-test("CREWLINE_STANDALONE=1 turns on Crewline sign-in even without a public host", () => {
+test("CREWLINE_STANDALONE=1 turns on Crewline branding even without a public host", () => {
   withEnv(
     {
       CREWLINE_HOST: undefined,
@@ -207,8 +212,24 @@ test("CREWLINE_STANDALONE=1 turns on Crewline sign-in even without a public host
       assert.equal(config.crewline.enabled, true);
       assert.equal(config.crewline.host, "");
       assert.equal(config.ownerEmail, "owner@crewline.local", "default Crewline admin email");
-      assert.equal(getSsoConfig(), null);
+      assert.equal(getSsoConfig()?.issuer, "https://auth.innotel.us/application/o/openco/");
       assert.equal(getBrand().key, "crewline");
+    },
+  );
+});
+
+test("Crewline mode keeps the local password form only when Authentik is not configured", () => {
+  withEnv(
+    {
+      CREWLINE_HOST: "opencompany.innotel.tech",
+      CREWLINE_STANDALONE: undefined,
+      AUTHENTIK_ISSUER_URL: undefined,
+      AUTHENTIK_CLIENT_ID: undefined,
+      AUTHENTIK_CLIENT_SECRET: undefined,
+    },
+    () => {
+      assert.equal(getConfig().crewline.enabled, true);
+      assert.equal(getSsoConfig(), null);
     },
   );
 });

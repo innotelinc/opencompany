@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getBrand } from "@/lib/brand";
 import { getConfig } from "@/lib/config";
-import { getSsoConfig, passwordSigninAllowed, providerHostFromIssuer } from "@/lib/sso";
+import { getSsoConfig, providerHostFromIssuer } from "@/lib/sso";
 import { SignInForm } from "@/components/SignInForm";
 
 export const dynamic = "force-dynamic";
@@ -31,9 +31,6 @@ export default async function SignInPage({
   const email = config.ownerEmail;
   const nextPath = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
   const message = error ? (SSO_ERRORS[error] ?? "The sign-in did not complete. Try again.") : null;
-  // Closed by default: only an operator who set OPENCO_PASSWORD_SIGNIN=1 for an outage
-  // sees the password form beside the Authentik button.
-  const breakGlass = Boolean(sso) && passwordSigninAllowed();
   const providerHost = sso ? providerHostFromIssuer(sso.issuer) : "auth.innotel.us";
 
   return (
@@ -60,15 +57,6 @@ export default async function SignInPage({
               <p className="tiny" style={{ color: "var(--danger)", margin: "12px 0 0" }} role="alert">
                 {message}
               </p>
-            ) : null}
-            {breakGlass ? (
-              <div style={{ marginTop: 18, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
-                <p className="tiny" style={{ color: "var(--danger)", margin: "0 0 10px" }}>
-                  Emergency password sign-in is open (<span className="mono">OPENCO_PASSWORD_SIGNIN=1</span>).
-                  Use it only while Authentik is unavailable, then remove that variable.
-                </p>
-                <SignInForm defaultEmail={email} nextPath={nextPath} />
-              </div>
             ) : null}
             <p className="tiny faint" style={{ marginTop: 14, marginBottom: 0 }}>
               Sessions last 30 days and can be ended from the sidebar; signing out also ends your

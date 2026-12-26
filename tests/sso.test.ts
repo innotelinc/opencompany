@@ -6,7 +6,6 @@ import {
   getSsoConfig,
   isAllowedIdentity,
   originFromHeaders,
-  passwordSigninAllowed,
   pkcePair,
   providerHostFromIssuer,
   redirectUri,
@@ -68,16 +67,41 @@ test("there is no provider sign-out without a token or an endpoint", () => {
   assert.equal(buildEndSessionUrl(ssoConfig, {}, "id-token"), null);
 });
 
-test("the console password stays closed unless the operator opens it", () => {
-  const previous = process.env.OPENCO_PASSWORD_SIGNIN;
-  delete process.env.OPENCO_PASSWORD_SIGNIN;
-  assert.equal(passwordSigninAllowed(), false);
-  process.env.OPENCO_PASSWORD_SIGNIN = "0";
-  assert.equal(passwordSigninAllowed(), false);
+test("password sign-in is refused whenever single sign-on is configured", async () => {
+  const keys = [
+    "AUTHENTIK_ISSUER_URL",
+    "AUTHENTIK_CLIENT_ID",
+    "AUTHENTIK_CLIENT_SECRET",
+    "CREWLINE_HOST",
+    "CREWLINE_STANDALONE",
+    "OPENCO_PASSWORD_SIGNIN",
+  ] as const;
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.AUTHENTIK_ISSUER_URL = "https://auth.innotel.us/application/o/openco/";
+  process.env.AUTHENTIK_CLIENT_ID = "openco";
+  process.env.AUTHENTIK_CLIENT_SECRET = "secret";
+  process.env.CREWLINE_HOST = "opencompany.innotel.tech";
+  delete process.env.CREWLINE_STANDALONE;
   process.env.OPENCO_PASSWORD_SIGNIN = "1";
-  assert.equal(passwordSigninAllowed(), true);
-  if (previous === undefined) delete process.env.OPENCO_PASSWORD_SIGNIN;
-  else process.env.OPENCO_PASSWORD_SIGNIN = previous;
+  try {
+    assert.ok(getSsoConfig(), "single sign-on is active in Crewline mode too");
+    const { POST } = await import("../src/app/api/auth/signin/route");
+    const response = await POST(
+      new Request("https://opencompany.innotel.site/api/auth/signin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "owner@openco.innotel.tech", password: "long-enough-password" }),
+      }),
+    );
+    assert.equal(response.status, 403);
+    const body = (await response.json()) as { error?: string };
+    assert.match(body.error ?? "", /Authentik single sign-on/);
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
 });
 
 test("the PKCE challenge is the hash of the verifier", () => {

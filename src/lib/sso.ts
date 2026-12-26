@@ -12,6 +12,8 @@ import { getConfig } from "@/lib/config";
  *
  * Configured entirely from the environment; when the three Authentik values are
  * absent the console falls back to its own password form (local development).
+ * Single sign-on applies in every mode, Crewline included, as soon as the three
+ * values are set; the console's own password is then closed.
  */
 const DISCOVERY_TTL_MS = 10 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
@@ -38,10 +40,6 @@ export interface Discovery {
 
 export function getSsoConfig(): SsoConfig | null {
   const config = getConfig();
-  // Crewline-only mode signs in with the local owner password only; Authentik
-  // is never offered, even when its variables are still present in the env.
-  if (config.crewline.enabled) return null;
-
   const issuer = process.env.AUTHENTIK_ISSUER_URL?.trim();
   const clientId = process.env.AUTHENTIK_CLIENT_ID?.trim();
   const clientSecret = process.env.AUTHENTIK_CLIENT_SECRET?.trim();
@@ -268,15 +266,6 @@ export async function endSessionUrl(
     console.warn("[opencompany:sso] could not build the sign-out url", error);
     return null;
   }
-}
-
-/**
- * Break-glass. While single sign-on is configured the console's own password is closed;
- * an operator reopens it deliberately — `OPENCO_PASSWORD_SIGNIN=1` — for an outage, and
- * closes it again afterwards. See docs/OPERATIONS.md, “When Authentik is unavailable”.
- */
-export function passwordSigninAllowed(): boolean {
-  return process.env.OPENCO_PASSWORD_SIGNIN === "1";
 }
 
 /** Exchange the one-time code for tokens, authenticating as this application. */

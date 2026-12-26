@@ -37,7 +37,6 @@ Copy `.env.example` to `.env`. Secrets belong in the server environment only.
 | `OPENCO_PUBLIC_URL` | `https://opencompany.innotel.site` | Address the browser uses; redirects use it because the request arrives from the proxy as an internal host |
 | `AUTHENTIK_ISSUER_URL` / `AUTHENTIK_CLIENT_ID` / `AUTHENTIK_CLIENT_SECRET` | `https://auth.innotel.us/application/o/openco/` / `openco` / — | Set all three to sign in through Authentik at auth.innotel.us; the console's own password then answers 403 |
 | `OPENCO_SSO_ALLOWED_EMAILS` | owner, `admin@innotel.us`, `dhunter@innotel.us` | Comma-separated identities Authentik may present beyond the owner member's own address; `*` accepts any Authentik-verified identity |
-| `OPENCO_PASSWORD_SIGNIN` | unset | `1` reopens the console password while Authentik is down — see “When Authentik is unavailable”. Without it, a test that needs a browser can use one short-lived session instead — see “Testing when the password form is closed” |
 | `OPENMAUS_CONTROL_TOKEN` | — | Bearer token OpenMaus bots use for `/api/mcp` and `/api/openmaus/control` |
 | `OPENCOMPANY_OPENMAUS_ROOT` | auto (`1` when openmaus backend or token) | `0` disables the OpenMaus root controller grant |
 | `OPENCOMPANY_TTS_PROVIDER` / `OPENCOMPANY_TTS_MODEL` / `OPENCOMPANY_TTS_URL` | `auto` | `telno` (Telno Echo studio), `deepgram`, `speaches`, `chatterbox` or `whispercpp`; falls back to browser speech |
@@ -134,7 +133,8 @@ With `AUTHENTIK_ISSUER_URL`, `AUTHENTIK_CLIENT_ID` and `AUTHENTIK_CLIENT_SECRET`
 `/signin` offers only **Sign in with Authentik**: the password is typed at
 `auth.innotel.us` (`https://auth.innotel.us/application/o/openco/`), and the
 console's own password form and `POST /api/auth/signin` are closed with 403 — they are
-not a second way in. Do not use `auth.cerulean.innotel.us`.
+not a second way in, and no environment variable reopens them. This applies in
+Crewline mode too. Do not use `auth.cerulean.innotel.us`.
 
 The round trip is authorization code + PKCE. The state, nonce and verifier live in a
 short-lived `oc_sso` cookie, and the identity token's signature, issuer, audience,
@@ -142,13 +142,15 @@ expiry and nonce are all checked before a session exists. The identity is then m
 to the owner member: its email must be that member's address, or be listed in
 `OPENCO_SSO_ALLOWED_EMAILS` while the company has exactly one human member. Anything
 else gets “That identity is not allowed to open this console”. The default allows
-`owner@openco.innotel.tech,admin@innotel.us,dhunter@innotel.us`; set
-`OPENCO_SSO_ALLOWED_EMAILS=*` to accept any identity Authentik has verified.
+the owner member's own address plus `admin@innotel.us` and `dhunter@innotel.us` (in
+Crewline mode the owner member's address is `CREWLINE_ADMIN_EMAIL`, default
+`owner@crewline.local`); set `OPENCO_SSO_ALLOWED_EMAILS=*` to accept any identity
+Authentik has verified.
 
 In Authentik at `auth.innotel.us`, the OAuth2 provider (slug `openco`, client id
 `openco`) has to carry every public name's `/api/auth/sso/callback` as an
 authorization redirect and the same `/signin` as a post-logout redirect — here
-`https://openco.innotel.tech` and `https://opencompany.innotel.site` — with grant
+`https://opencompany.innotel.tech` and `https://opencompany.innotel.site` — with grant
 types `authorization_code` and `refresh_token`. Sign-in and sign-out both return to
 the name the browser used; `OPENCO_PUBLIC_URL` is the fallback when the request did
 not arrive through the proxy.
@@ -183,32 +185,21 @@ still win over root.
 
 ### When Authentik is unavailable
 
-The console's password is the emergency way in, and it is closed while single sign-on
-is configured. Open it deliberately, and close it again afterwards:
+While single sign-on is configured the console's own password is closed: `/signin`
+offers only **Sign in with Authentik**, and `POST /api/auth/signin` answers 403.
+There is no switch that reopens the password form. If Authentik is down and the
+console has to be reached, mint one short-lived session inside the running
+container with the break-glass command under “Testing when password sign-in is
+closed”, use it for what the outage needs, and delete it afterwards.
 
-1. Coolify → the application → Environment Variables: add `OPENCO_PASSWORD_SIGNIN=1`
-   and redeploy. `/signin` shows the password form under the Authentik button, marked
-   as an emergency entry.
-2. If the owner has no password yet, set one inside the running container — it prompts,
-   and only the scrypt hash is stored:
+### Testing when password sign-in is closed
 
-   ```
-   docker exec -it $(docker ps -qf name=<application uuid>) npm run auth:password -- owner@openco.innotel.tech
-   ```
-
-3. Sign in, do what the outage needs, then delete `OPENCO_PASSWORD_SIGNIN` and
-   redeploy. The 403 is back and the form is gone.
-
-Failed password sign-ins are counted per address and email; five in fifteen minutes answers 429 until the window passes.
-
-### Testing when the password form is closed
-
-Sometimes the password form is closed — SSO configured and
-`OPENCO_PASSWORD_SIGNIN` off — but the browser is still needed, for example to click
-through the owner's own panels. Signing in through Authentik needs a person at the
-IdP, so a tester can instead get one short-lived session row directly. This writes
-to the database and bypasses SSO, so treat it as break-glass: use it for a test,
-delete the session afterwards, and do not leave it in place.
+Sometimes password sign-in is closed because single sign-on is configured, but the
+browser is still needed, for example to click through the owner's own panels.
+Signing in through Authentik needs a person at the IdP, so a tester can instead get
+one short-lived session row directly. This writes to the database and bypasses SSO,
+so treat it as break-glass: use it for a test, delete the session afterwards, and
+do not leave it in place.
 
 A script does it, so the row is correctly hashed and expires on its own:
 
@@ -236,9 +227,9 @@ SHA-256 of the token and an `expires_at` inside the window, and delete the row
 afterwards — the app checks that hash and the expiry, so a raw token or a missing
 expiry will not sign in.
 
-Unlike the password above, this path does not depend on `OPENCO_PASSWORD_SIGNIN` and
-works with SSO configured. That is why it stays break-glass: anyone who can reach
-the server shell can mint a session for any member without knowing a password.
+This path does not use a password and works while SSO is configured. That is why
+it stays break-glass: anyone who can reach the server shell can mint a session for
+any member without knowing a password.
 
 ### The console's own password
 

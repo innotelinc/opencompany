@@ -26,9 +26,10 @@ export function getConfig() {
   const atheniqToken = process.env.ATHENIQ_MCP_TOKEN?.trim() ?? "";
 
   // Crewline-only mode. Setting CREWLINE_HOST (or CREWLINE_STANDALONE=1) turns
-  // the console into the Crewline Company OS: Crewline branding, local owner
-  // password sign-in with Authentik SSO off, links on the Crewline host, and
-  // only Crewline may frame the pages.
+  // the console into the Crewline Company OS: Crewline branding, links on the
+  // Crewline host, and only Crewline may frame the pages. Sign-in still follows
+  // Authentik SSO when its three values are set; the local owner password is
+  // only used when they are not.
   const crewlineHost = crewlineHostFrom(process.env.CREWLINE_HOST);
   const crewlineEnabled = Boolean(crewlineHost) || bool(process.env.CREWLINE_STANDALONE);
   const crewlineOrigin = crewlineHost ? `https://${crewlineHost}` : "";

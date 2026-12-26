@@ -260,8 +260,10 @@ Set `CREWLINE_HOST` (for example `opencompany.innotel.tech`) to run the console
 as **Crewline Company OS** inside Crewline. The console then:
 
 - shows Crewline branding, page titles and Company OS text;
-- signs in only with the local owner password — Authentik SSO is off, even when
-  its variables are still set;
+- signs in through Authentik single sign-on when `AUTHENTIK_ISSUER_URL`,
+  `AUTHENTIK_CLIENT_ID` and `AUTHENTIK_CLIENT_SECRET` are set (the password form
+  and `POST /api/auth/signin` are then closed with 403); without those values it
+  signs in with the local owner password;
 - moves the workspace owner account (the oldest human member) to
   `CREWLINE_ADMIN_EMAIL` (default `owner@crewline.local`) and, when
   `CREWLINE_ADMIN_PASSWORD` is set, stores its

@@ -2,9 +2,10 @@
  * Crewline-only mode helpers.
  *
  * When CREWLINE_HOST is set the console runs as Crewline Company OS: Crewline
- * branding, local owner password sign-in (no Authentik), links on the Crewline
- * host, and only Crewline may frame the pages. These helpers stay free of
- * database and config imports so the request proxy can use them too.
+ * branding, links on the Crewline host, and only Crewline may frame the pages.
+ * Sign-in follows Authentik SSO when it is configured; otherwise the local
+ * owner password is used. These helpers stay free of database and config
+ * imports so the request proxy can use them too.
  */
 
 /** "https://OpenCompany.innotel.tech/path" -> "opencompany.innotel.tech" */
