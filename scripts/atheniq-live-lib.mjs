@@ -186,8 +186,22 @@ export async function pollUntil(probe, { deadline, pollMs, sleep: sleepFn = slee
   return null;
 }
 
-/** Read-only checks: public health, bridge status, staff roster and bot models. */
-export async function preflight(client) {
+/** Upstream failures that clear when the bridge or the institution API is back. */
+function isAtheniqUnavailableError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /(?:institution API|AthenIQ bridge) answered HTTP 5\d\d|Could not reach the AthenIQ bridge|fetch failed|timed out|ETIMEDOUT|ECONNREFUSED|ECONNRESET/i.test(
+    message,
+  );
+}
+
+/**
+ * Read-only checks: public health, bridge status, snapshot, staff roster and bot
+ * models. With `allowUnavailableSnapshot` (the pre-deploy gate) an unreachable
+ * AthenIQ snapshot is logged and skipped so an institution API outage does not
+ * block a deployment; the staff routine preflight stays strict.
+ */
+export async function preflight(client, options = {}) {
+  const log = options.log ?? console.log;
   // 1. Public health (ok, backend, live model, worker heartbeat)
   const health = await fetchHealth(client.baseUrl);
   assert.equal(health.liveModel, true, "OpenMaus reports a live model");
@@ -199,11 +213,37 @@ export async function preflight(client) {
   assert.equal(status.atheniq?.staffEnabled, true, "AthenIQ staff are enabled");
 
   // AthenIQ status + snapshot
-  const atheniq = await client.control("atheniq.status");
-  assert.equal(atheniq.atheniq?.configured, true, "AthenIQ bridge status is configured");
-  assert.equal(atheniq.snapshot?.ok, true, "AthenIQ snapshot is reachable");
-  assert.notEqual(atheniq.snapshot?.configured, false, "AthenIQ snapshot is configured");
-  assert.equal(typeof atheniq.snapshot?.summary?.courses, "number", "AthenIQ snapshot has course counts");
+  let snapshot = null;
+  let snapshotUnavailable = false;
+  try {
+    const atheniq = await client.control("atheniq.status");
+    assert.equal(atheniq.atheniq?.configured, true, "AthenIQ bridge status is configured");
+    snapshot = atheniq.snapshot ?? null;
+  } catch (error) {
+    if (!options.allowUnavailableSnapshot || !isAtheniqUnavailableError(error)) throw error;
+    snapshotUnavailable = true;
+    log(
+      `AthenIQ snapshot is unavailable (${error instanceof Error ? error.message : String(error)}); ` +
+        "continuing the deploy preflight without it.",
+    );
+  }
+  if (!snapshotUnavailable) {
+    const snapshotError =
+      snapshot?.ok === true ? "" : typeof snapshot?.error === "string" ? snapshot.error : "";
+    if (
+      options.allowUnavailableSnapshot &&
+      snapshotError &&
+      isAtheniqUnavailableError(new Error(snapshotError))
+    ) {
+      snapshotUnavailable = true;
+      log(`AthenIQ snapshot is unavailable (${snapshotError}); continuing the deploy preflight without it.`);
+    }
+  }
+  if (!snapshotUnavailable) {
+    assert.equal(snapshot?.ok, true, "AthenIQ snapshot is reachable");
+    assert.notEqual(snapshot?.configured, false, "AthenIQ snapshot is configured");
+    assert.equal(typeof snapshot?.summary?.courses, "number", "AthenIQ snapshot has course counts");
+  }
 
   // Staff roster from policies, filtered to active offices
   const employees = (await client.control("employees.list")).employees ?? [];
@@ -221,7 +261,8 @@ export async function preflight(client) {
       };
     });
 
-  if (staff.length === 0) return { staff };
+  const result = { staff, snapshotUnavailable };
+  if (staff.length === 0) return result;
 
   // Every active staff office must be linked to a bot on the live gateway model
   const bots = (await client.control("openmaus.bots")).bots ?? [];
@@ -230,7 +271,7 @@ export async function preflight(client) {
     assert.ok(member.botId, `${member.name}: has a linked OpenMausBot bot`);
     assertLiveModel(member, botsById.get(member.botId), "preflight");
   }
-  return { staff };
+  return result;
 }
 
 async function listTasks(client) {
@@ -550,7 +591,7 @@ async function withBootWindowRetry(run, options = {}) {
 
 /** Read-only preflight (health, bridge snapshot, roster, bot models) with boot-window retries. */
 export async function preflightWithRetry(client, options = {}) {
-  return withBootWindowRetry(() => preflight(client), options);
+  return withBootWindowRetry(() => preflight(client, options), options);
 }
 
 export async function runAtheniqCycleWithHealthRetry(client, options = {}) {

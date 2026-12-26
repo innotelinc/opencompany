@@ -297,6 +297,31 @@ test("preflight rejects an AthenIQ snapshot without course counts", () =>
     await assert.rejects(preflight(clientFor(app)), /AthenIQ snapshot has course counts/);
   }));
 
+test("the deploy preflight continues when the AthenIQ institution API is unavailable", () =>
+  withMock(async (app) => {
+    const logs: string[] = [];
+    app.handlers["atheniq.status"] = () =>
+      json({ ok: false, error: "The institution API answered HTTP 502." }, 500);
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    const result = (await preflight(client, {
+      allowUnavailableSnapshot: true,
+      log: (line: string) => logs.push(line),
+    })) as Rec;
+    assert.equal(result.snapshotUnavailable, true);
+    assert.equal(result.staff.length, 2);
+    assert.ok(logs.some((line) => line.includes("The institution API answered HTTP 502.")));
+    assert.ok(app.requests.includes("employees.list"));
+    assert.ok(app.requests.includes("openmaus.bots"));
+  }));
+
+test("the routine preflight still fails when the AthenIQ institution API is unavailable", () =>
+  withMock(async (app) => {
+    app.handlers["atheniq.status"] = () =>
+      json({ ok: false, error: "The institution API answered HTTP 502." }, 500);
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    await assert.rejects(preflight(client), /institution API answered HTTP 502/);
+  }));
+
 // ---------------------------------------------------------------------------
 // Run cycle
 // ---------------------------------------------------------------------------

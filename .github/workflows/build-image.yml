@@ -52,9 +52,11 @@ jobs:
           cache-to: type=gha,mode=max
 
       # Read-only gate on the app that is live now: health, the AthenIQ bridge
-      # snapshot, the staff roster and the bot models. It takes seconds and is
-      # not blocked by staff routines that already have an open pass. The full
-      # staff routine smoke runs after Coolify deploys the new image.
+      # snapshot, the staff roster and the bot models. It is not blocked by staff
+      # routines that already have an open pass. When the AthenIQ institution API
+      # is unavailable (5xx or unreachable), the gate logs it and still lets the
+      # deploy continue; the full staff routine smoke below stays strict and runs
+      # after Coolify deploys the new image.
       - name: Preflight live AthenIQ before deploy
         if: github.ref == 'refs/heads/main'
         timeout-minutes: 15
