@@ -15,6 +15,7 @@ import { runControlAction } from "../src/lib/integrations/openmaus/control";
 import { handleMcpMessage, OPENMAUS_MCP_TOOLS } from "../src/lib/integrations/openmaus/mcp";
 import type { OpenMausClient } from "../src/lib/integrations/openmaus/client";
 import {
+  createTask,
   getCompany,
   getOwner,
   listActivity,
@@ -23,10 +24,11 @@ import {
   listFormerEmployees,
   listKnowledge,
   listRoutines,
+  listRuns,
   listTasks,
   terminateEmployeeRecord,
 } from "../src/lib/domain/repo";
-import { deleteRoutineForOwner, setRoutineEnabled } from "../src/lib/domain/commands";
+import { cancelTaskTree, deleteRoutineForOwner, setRoutineEnabled } from "../src/lib/domain/commands";
 import { getComputerAutonomy, setComputerAutonomy } from "../src/lib/computers/autonomy";
 import { workerTick } from "../src/lib/engine/orchestrator";
 import { seedCompany } from "../scripts/seed";
@@ -619,4 +621,137 @@ test("owner controls survive AthenIQ ensure: fired staff stay fired and disabled
     "an owner-deleted routine stays deleted",
   );
   assert.equal(listRoutines(companyId).filter((routine) => routine.name.startsWith("AthenIQ:")).length, 5);
+});
+
+test("a review that keeps answering with invalid JSON is blocked after its attempt budget", async () => {
+  // Earlier tests share this company; clear what they left queued so the review
+  // is the first ready task the worker picks.
+  for (const open of listTasks(companyId).filter((task) => task.status === "pending" || task.status === "running")) {
+    cancelTaskTree({ companyId, taskId: open.id, actorId: owner.id, reason: "Test isolation" });
+  }
+  const reviewer = listEmployees(companyId).find((employee) => employee.name === "Priya Raman")!;
+  assert.ok(reviewer, "the seeded quality reviewer exists");
+
+  let replyReads = 0;
+  const bots: Array<{ id: string; name: string; busy: boolean }> = [];
+  const harness = await listen((request, response, raw) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const method = request.method ?? "GET";
+    response.setHeader("content-type", "application/json");
+    if (method === "GET" && url.pathname === "/api/bots") {
+      response.end(JSON.stringify({ bots }));
+      return;
+    }
+    if (method === "POST" && url.pathname === "/api/bots") {
+      const body = JSON.parse(raw) as { name: string };
+      const bot = { id: "bot-reviewer", name: body.name, busy: false };
+      bots.push(bot);
+      response.end(JSON.stringify({ bot }));
+      return;
+    }
+    if (method === "POST" && /\/api\/bots\/[^/]+\/tasks$/.test(url.pathname)) {
+      response.end(JSON.stringify({ task: { threadId: "thread-review" } }));
+      return;
+    }
+    if (method === "POST" && /\/api\/bots\/[^/]+\/messages$/.test(url.pathname)) {
+      response.end(JSON.stringify({ messageId: "msg-1", at: new Date().toISOString() }));
+      return;
+    }
+    if (method === "GET" && url.pathname === "/api/threads/thread-review/messages") {
+      replyReads += 1;
+      response.end(
+        JSON.stringify({
+          messages: [
+            {
+              id: "msg-1",
+              kind: "text",
+              text: '{"verdict":"pass"|"fail","findings":["string"]}',
+              from: { botId: "bot-reviewer" },
+            },
+            {
+              id: "msg-1-digest",
+              kind: "digest",
+              digest: true,
+              turnSucceeded: true,
+              text: "[digest] · tools: none · reply: echoed the review format",
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ error: "not found" }));
+  });
+
+  const previous = {
+    backend: process.env.OPENCOMPANY_AGENT_BACKEND,
+    harnessUrl: process.env.OPENMAUSBOT_URL,
+    openaiKey: process.env.OPENAI_API_KEY,
+    openaiBase: process.env.OPENAI_BASE_URL,
+    timeout: process.env.OPENCOMPANY_OPENMAUS_TIMEOUT_MS,
+  };
+  process.env.OPENCOMPANY_AGENT_BACKEND = "openmaus";
+  process.env.OPENMAUSBOT_URL = harness.base;
+  process.env.OPENAI_API_KEY = "";
+  process.env.OPENAI_BASE_URL = "http://127.0.0.1:1/v1";
+  process.env.OPENCOMPANY_OPENMAUS_TIMEOUT_MS = "10000";
+  try {
+    const review = createTask({
+      companyId,
+      title: "Independently review: bad reply loop",
+      description: "Review the deliverable and return the verdict JSON.",
+      kind: "review",
+      assigneeId: reviewer.id,
+      status: "pending",
+    });
+
+    await workerTick(companyId, "review-retry-worker");
+
+    const stopped = listTasks(companyId).find((task) => task.id === review.id)!;
+    assert.equal(stopped.status, "blocked", "the review stops retrying once its attempt budget is spent");
+    assert.match(stopped.blockedReason ?? "", /Review failed after 2 attempts/);
+    assert.match(stopped.blockedReason ?? "", /not JSON/);
+    assert.equal(replyReads, 2, "the reviewer ran its attempt budget, not a loop");
+    assert.equal(listRuns(companyId, review.id).length, 2);
+    assert.ok(
+      listActivity(companyId, 300).some((event) => event.type === "task.retry" && event.taskId === review.id),
+      "the first failure is recorded as a retry",
+    );
+    assert.ok(
+      listActivity(companyId, 300).some((event) => event.type === "review.blocked" && event.taskId === review.id),
+      "the final failure is recorded as a blocked review",
+    );
+
+    // The queue behind the blocked review keeps moving.
+    for (const open of listTasks(companyId).filter((task) => task.status === "pending")) {
+      cancelTaskTree({ companyId, taskId: open.id, actorId: owner.id, reason: "Test isolation" });
+    }
+    const behind = createTask({
+      companyId,
+      title: "Write a short note after a blocked review",
+      description: "Queued behind the blocked review.",
+      kind: "work",
+      assigneeId: listEmployees(companyId).find((employee) => /Web Developer/.test(employee.title))!.id,
+      acceptanceCriteria: ["A note exists"],
+      requiredChecks: [],
+      status: "pending",
+    });
+    await workerTick(companyId, "review-retry-worker");
+    assert.equal(listRuns(companyId, review.id).length, 2, "a blocked review is not re-queued by self-healing");
+    assert.equal(listTasks(companyId).find((task) => task.id === review.id)!.status, "blocked");
+    assert.ok(listRuns(companyId, behind.id).length >= 1, "work queued behind the blocked review runs");
+  } finally {
+    if (previous.backend === undefined) delete process.env.OPENCOMPANY_AGENT_BACKEND;
+    else process.env.OPENCOMPANY_AGENT_BACKEND = previous.backend;
+    if (previous.harnessUrl === undefined) delete process.env.OPENMAUSBOT_URL;
+    else process.env.OPENMAUSBOT_URL = previous.harnessUrl;
+    if (previous.openaiKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previous.openaiKey;
+    if (previous.openaiBase === undefined) delete process.env.OPENAI_BASE_URL;
+    else process.env.OPENAI_BASE_URL = previous.openaiBase;
+    if (previous.timeout === undefined) delete process.env.OPENCOMPANY_OPENMAUS_TIMEOUT_MS;
+    else process.env.OPENCOMPANY_OPENMAUS_TIMEOUT_MS = previous.timeout;
+    await new Promise<void>((resolve) => harness.server.close(() => resolve()));
+  }
 });

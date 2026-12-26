@@ -263,6 +263,22 @@ const INFRASTRUCTURE_BLOCKERS = [
   /no assignee/i,
 ];
 
+/**
+ * A review is a structured verdict. When the reviewer cannot deliver one after
+ * its attempt budget (a reply that is not the review JSON, a missing verdict),
+ * it stops and waits for the owner. Matching the reason back is how
+ * recoverBlockedTasks tells that decision from a transient gap.
+ */
+const reviewStoppedReason = (attempts: number, message: string): string =>
+  `Review failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"}: ${message}`;
+const REVIEW_STOPPED = /^Review failed after \d+ attempts?: /;
+
+/** One line of an error, short enough for a blocked reason and the activity trail. */
+function shortError(message: string): string {
+  const line = message.replace(/\s+/g, " ").trim();
+  return line.length > 240 ? `${line.slice(0, 237)}...` : line;
+}
+
 function requiredToolFor(task: Task): string {
   return (
     { plan: "task.plan", work: "files.write", review: "review.approve", report: "report.write" }[task.kind] ??
@@ -278,7 +294,9 @@ function requiredToolFor(task: Task): string {
  * the blocker is the assignee's own capability — no file writing, observe-only
  * authority — a colleague who *can* do the work takes it over. The owner's own
  * controls (emergency stop, cancellation, a computer they hold, a paused
- * employee) are respected: those are decisions, not hindrances.
+ * employee) are respected: those are decisions, not hindrances. So is a review
+ * that stopped after its attempt budget on bad answers: re-queuing it on every
+ * tick is how one broken reply starved the whole queue.
  */
 /**
  * One pass per piece of work. Hourly routines and re-queued passes can pile up
@@ -337,6 +355,7 @@ export function recoverBlockedTasks(companyId: string): string[] {
     if (task.cancelRequested) continue;
     const reason = task.blockedReason ?? "";
     if (/cancel/i.test(reason) || /owner rejected/i.test(reason)) continue;
+    if (task.kind === "review" && REVIEW_STOPPED.test(reason)) continue;
 
     // An identical pass is already queued or running: fold this one into it
     // instead of queueing the same work twice.
@@ -934,8 +953,29 @@ function handleRunFailure(input: {
   }
 
   finishRun(companyId, run.id, "failed", { error: message });
-  // No attempt ceiling: a failed run returns the work to the queue so the same
-  // employee picks it up again. The employee stays idle, never "error".
+  // A review is a structured verdict. When the reviewer keeps answering with
+  // something that is not the review JSON (or keeps failing for any other
+  // reason) once its attempt budget is spent, stop and wait for the owner;
+  // otherwise the oldest review retries on every tick and starves the queue.
+  if (task.kind === "review" && task.attemptCount >= task.maxAttempts) {
+    const detail = shortError(message);
+    updateTask(companyId, task.id, {
+      status: "blocked",
+      blockedReason: reviewStoppedReason(task.attemptCount, detail),
+    });
+    setEmployeeStatus(companyId, employee.id, "blocked");
+    recordActivity({
+      companyId,
+      actorType: "system",
+      type: "review.blocked",
+      summary: `"${task.title}" stopped after ${task.attemptCount} failed attempts: ${detail}`,
+      taskId: task.id,
+    });
+    result.blocked.push(task.id);
+    return;
+  }
+  // No attempt ceiling for work: a failed run returns the work to the queue so
+  // the same employee picks it up again. The employee stays idle, never "error".
   updateTask(companyId, task.id, { status: "pending", blockedReason: null });
   setEmployeeStatus(companyId, employee.id, "idle");
   recordActivity({
