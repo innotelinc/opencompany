@@ -623,6 +623,13 @@ of the application; i1's application units and its old checkout were removed on
 2026-11-20 (see below), so only the forward remains. `docs/ROLLING-UPDATES.md`
 plans removing the port mapping in favour of Coolify's rolling update.
 
+As of 2026-12-26 the live path differs from that description: the public front
+(Nginx Proxy Manager on i4, 192.168.1.54) sends `opencompany.innotel.site` directly
+to `192.168.1.51:3001`, where the Coolify container on host `i1` publishes its port,
+and no forward is installed there. `192.168.1.113:3000` and `192.168.1.52:3001`
+both answer nothing from the edge. The forward, its retry bound and the update
+steps below apply once it is installed and the proxy host points at it.
+
 The forward lives in this repository, so a rebuilt host gets the public path back:
 
 ```sh
@@ -644,9 +651,10 @@ for every method, including POST. Once the upstream accepts the connection, an
 error closes both sides and nothing is replayed. `FORWARD_RETRY_MS` (default 30000)
 and `FORWARD_RETRY_INTERVAL_MS` (default 500) set the bound. The public front
 (Nginx Proxy Manager on i4, 192.168.1.54) serves `opencompany.innotel.site` with
-`proxy_read_timeout 90s` from `/etc/nginx/nginx.conf` and no per-host override, so
-the forward must answer within 90 s. Keep `FORWARD_RETRY_MS` at or below 60000; the
-30 s default leaves room for the response. `FORWARD_BIND` sets the listen address
+`proxy_read_timeout 90s` from NPM's `/etc/nginx/nginx.conf` and no per-host
+override. That timeout limits the gap between reads, so the forward must send the
+first response bytes within 90 s. Keep `FORWARD_RETRY_MS` at or below 60000; the
+30 s default leaves room for those bytes. `FORWARD_BIND` sets the listen address
 (default `0.0.0.0`). After a rebuild, this service is the
 only thing between the public domain and the application, so check it first:
 

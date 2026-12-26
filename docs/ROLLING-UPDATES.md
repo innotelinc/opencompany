@@ -7,6 +7,10 @@ Status: plan only. Nothing in this file changes the running deployment.
 - Public path: OpenResty edge → i1 `opencompany-forward.service` (`:3000`) →
   i2 `:3001` (Docker host port publish) → one OpenCompany container that runs web,
   worker, backup scheduler, AthenIQ scheduler and migrations.
+- Live path as of 2026-12-26 differs: the NPM Edge on i4 (`192.168.1.54`) sends
+  `opencompany.innotel.site` directly to `192.168.1.51:3001`, where the Coolify
+  container on host `i1` publishes its port. No forward is installed there, and
+  `192.168.1.113:3000` and `192.168.1.52:3001` answer nothing from the edge.
 - Because the app publishes host port 3001, Coolify uses its **stop then start**
   path. Its docs and v4.7.10 source (`ApplicationDeploymentJob::rolling_update()`)
   show the order: stop and remove the old container → `docker compose pull` →
@@ -193,10 +197,11 @@ Design: an "active owner" lease in SQLite.
   rolling updates (v4.7.10 has `rolling_update()` and proxy configuration in the
   dashboard).
 - **Edge read timeout**: Nginx Proxy Manager on i4 sets `proxy_read_timeout 90s`
-  for `opencompany.innotel.site` (the nginx default, with no per-host override),
-  so keep `FORWARD_RETRY_MS` at or below 60 s; the 30 s default leaves room for the
-  response. The 15 s timeout in `http_top.conf` covers only the port-80 ACME
-  challenge location, not the application.
+  for `opencompany.innotel.site` in its `/etc/nginx/nginx.conf` (not nginx's 60 s
+  default; no per-host override), so keep `FORWARD_RETRY_MS` at or below 60 s; the
+  30 s default leaves room for the first response bytes. The 15 s timeout in
+  `http_top.conf` covers only the port-80 ACME challenge location, not the
+  application. Details are in `docs/OPERATIONS.md`.
 
 ## Validation checklist for the first rolling deploy
 
