@@ -1,0 +1,13 @@
+[Unit]
+Description=Pre-pull the OpenCompany image for Coolify deployments
+Documentation=https://github.com/innotelinc/opencompany/blob/main/docs/OPERATIONS.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/default/opencompany-prepull
+ExecStart=/usr/local/bin/opencompany-prepull
+TimeoutStartSec=900
+Nice=10

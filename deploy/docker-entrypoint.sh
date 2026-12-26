@@ -24,8 +24,8 @@ fi
 # CREWLINE_ADMIN_PASSWORD on every start. No-op when CREWLINE_HOST is unset.
 npx tsx scripts/crewline-owner.ts
 
-# Sync /site from src/lib/public-site before the worker or web can serve.
-npm run site:publish -- --optional
+# /site is synced by the `prestart` hook of `npm start` just below, so Next.js
+# starts listening after one publish instead of two. The publish is idempotent.
 
 # Long-running helpers can exit on their own when something goes wrong. A small
 # supervisor restarts them, so the company does not silently lose its worker or

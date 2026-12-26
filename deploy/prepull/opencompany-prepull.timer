@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the OpenCompany image pre-pulled on the application host
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=15s
+AccuracySec=5s
+Unit=opencompany-prepull.service
+
+[Install]
+WantedBy=timers.target

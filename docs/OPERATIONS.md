@@ -530,10 +530,11 @@ can pin an older checked version from **Deliverables** (stored as the
 version again.
 
 Each deploy also syncs `/site` to the source site in `src/lib/public-site`. The
-`prestart` hook runs the same checked publish before `npm start`, inside the Docker
+`prestart` hook runs the checked publish once before `npm start`, inside the Docker
 entrypoint. When the served version already matches the source, no new version is
 written. When the source differs, a new checked version is published and any older
-pin is released so the deployed source is live.
+pin is released so the deployed source is live. The container entrypoint does not run
+the publish itself, so a container start runs it once and `next start` begins sooner.
 
 Read-only client links open the same checked files under `/share/<token>/`. They can
 be given a label and an expiry of 1–365 days, are listed and revoked from the same
@@ -619,7 +620,8 @@ container with the `opencompany-data` volume and publishes port 3001. The public
 front still forwards to i1 on port 3000, so i1 runs `opencompany-forward.service`,
 a plain TCP forward to `192.168.1.52:3001`. That keeps one public origin and one copy
 of the application; i1's application units and its old checkout were removed on
-2026-11-20 (see below), so only the forward remains.
+2026-11-20 (see below), so only the forward remains. `docs/ROLLING-UPDATES.md`
+plans removing the port mapping in favour of Coolify's rolling update.
 
 The forward lives in this repository, so a rebuilt host gets the public path back:
 
@@ -633,7 +635,19 @@ It installs `deploy/forward/opencompany-forward.mjs` as
 auto-deploy timer, then proves `/api/health` answers through the forward. Without
 `--take-over` it never stops the local application; if port 3000 is taken it fails
 and says so rather than taking the site down. `FORWARD_HOST` and
-`FORWARD_TARGET_PORT` override the destination. After a rebuild, this service is the
+`FORWARD_TARGET_PORT` override the destination. While Coolify replaces the
+container, nothing listens on the application port and every connect is refused.
+The forward holds the client connection and retries the connect every 500 ms for
+up to 30 s instead of closing at once (which the public front reports as 502 Bad
+Gateway). A refused connect means the request was never sent, so the retry is safe
+for every method, including POST. Once the upstream accepts the connection, an
+error closes both sides and nothing is replayed. `FORWARD_RETRY_MS` (default 30000)
+and `FORWARD_RETRY_INTERVAL_MS` (default 500) set the bound. The public front
+(Nginx Proxy Manager on i4, 192.168.1.54) serves `opencompany.innotel.site` with
+`proxy_read_timeout 90s` from `/etc/nginx/nginx.conf` and no per-host override, so
+the forward must answer within 90 s. Keep `FORWARD_RETRY_MS` at or below 60000; the
+30 s default leaves room for the response. `FORWARD_BIND` sets the listen address
+(default `0.0.0.0`). After a rebuild, this service is the
 only thing between the public domain and the application, so check it first:
 
 ```sh
@@ -641,6 +655,12 @@ systemctl status opencompany-forward.service
 journalctl -u opencompany-forward.service -n 30
 curl -fsS http://127.0.0.1:3000/api/health
 ```
+
+To update an existing install after a change to the forward, copy `deploy/forward/`
+and `deploy/install-forward.sh` to i1 and run `bash deploy/install-forward.sh` as
+root. It installs the new file, restarts the service and checks `/api/health`
+through the forward; it does not stop the local application unless `--take-over`
+is passed (i1's local units are already disabled).
 
 This is what i1 (192.168.1.113) runs as of 2026-11-20: only the forward is `enabled`
 and `active`, so the public domain answers from the container on i2 rather than from
@@ -692,6 +712,55 @@ address.
 Because the deployment record lives on the Coolify host, a deployment from here is
 confirmed by its effect: the `workerId` in `/api/health` names the running container
 and changes when the container is replaced.
+
+### Pre-pulling the image on the application host
+
+Coolify replaces a port-mapped Docker Image application by stopping the old
+container, pulling the image and starting the new one. The Next.js build layer is
+about 171 MB and changes on each code deploy, so that pull is downtime. The helper
+in `deploy/prepull/opencompany-prepull.sh` runs from a systemd timer on the
+application host (i2) and keeps `ghcr.io/innotelinc/opencompany:latest` warm in the
+host's Docker image store. Coolify's own pull then finds the layers already
+present and the gap is just the container start. The helper never stops or
+restarts a container and never prunes images. The workflow's read-only preflight
+runs for about a minute between the image push and the Coolify deploy request,
+which gives the timer time to pre-pull the new tag.
+
+Install it once, as root, on the host that runs the OpenCompany container (check
+`docker ps --filter name=xhcfqbmdjqirmk04fe8bx2xk` there):
+
+```sh
+# from a checkout of this repository on the host, or copy deploy/ to the host first
+bash deploy/install-prepull.sh
+# optional: PREPULL_INTERVAL_SECONDS=15 PREPULL_IMAGE=ghcr.io/innotelinc/opencompany:latest
+```
+
+It installs `/usr/local/bin/opencompany-prepull`, runs it once right away, and
+enables `opencompany-prepull.timer`, which asks Docker for the tag every 15 seconds
+(`PREPULL_INTERVAL_SECONDS`, minimum 5). `PREPULL_IMAGE` in
+`/etc/default/opencompany-prepull` overrides the image; keep it the same tag that
+Coolify's application uses. The helper records the digest it last pulled in
+`/var/lib/opencompany-prepull/latest-repo-digest` and logs only when the image
+changes or a pull fails.
+
+```sh
+systemctl list-timers opencompany-prepull.timer
+journalctl -u opencompany-prepull.service -n 30
+cat /var/lib/opencompany-prepull/latest-repo-digest
+```
+
+A failed pull keeps the saved digest and the timer tries again on its next run. To
+remove it:
+
+```sh
+systemctl disable --now opencompany-prepull.timer
+rm -f /etc/systemd/system/opencompany-prepull.{service,timer} /usr/local/bin/opencompany-prepull /etc/default/opencompany-prepull
+systemctl daemon-reload
+rm -rf /var/lib/opencompany-prepull
+```
+
+The plan for removing the stop-then-start gap altogether (Coolify rolling updates)
+is in `docs/ROLLING-UPDATES.md`.
 
 ### The i1 copy was removed
 
