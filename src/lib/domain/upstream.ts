@@ -7,7 +7,8 @@ import path from "node:path";
  *
  * The submodules are reference copies only — nothing in the application imports
  * from them. Each keeps its own LICENSE in its own directory. CopilotKit
- * Intelligence is separately licensed and is not included or required.
+ * Intelligence is separately licensed; it is not included here, and the app
+ * connects to a self-hosted deployment for the owner chat only when configured.
  */
 export interface UpstreamTemplate {
   id: string;

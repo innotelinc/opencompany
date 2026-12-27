@@ -424,7 +424,32 @@ application is created. Vercel remains available as an alternative provider.
 The five upstream templates are pinned as git submodules under `upstream/`
 (`npm run upstream:init`). `/marketplace` and `GET /api/marketplace` list them
 with license, revision and checkout state; the catalogue lives in
-`src/lib/domain/upstream.ts`. CopilotKit Intelligence is not used or required.
+`src/lib/domain/upstream.ts`. CopilotKit Intelligence is not needed to run the
+templates or the app; OpenCompany connects to a self-hosted Intelligence
+deployment for the owner chat when configured (section 8).
+
+## 8. CopilotKit Intelligence (owner chat runtime)
+
+The owner chat at `/assistant` runs on the CopilotKit Intelligence **v2
+runtime** when all three values are set:
+
+| Variable | Meaning |
+|---|---|
+| `INTELLIGENCE_API_URL` | Intelligence API base URL (for example `https://cpk.lab.innotel.us`) |
+| `INTELLIGENCE_GATEWAY_WS_URL` | Intelligence realtime gateway URL (for example `wss://cpk-ws.lab.innotel.us`) |
+| `CPK_INTELLIGENCE_API_KEY` | Project API key from the self-hosted Intelligence deployment |
+| `COPILOTKIT_INTELLIGENCE_AGENT_ID` | Optional agent id (default `opencompany`) |
+
+`POST /api/copilotkit` builds `CopilotKitIntelligence` + `CopilotRuntime` from
+`@copilotkit/runtime/v2` and serves the single-endpoint handler authenticated by
+the owner session cookie. The `opencompany` agent
+(`src/lib/engine/copilotkit-agent.ts`) emits AG-UI events and keeps the same
+route as before: the OpenMaus root controller is asked first, then the live
+gateway model answers with the client actions as tools. Intelligence owns the
+threads, runs and memory. `GET /api/integrations/status` reports
+`intelligence.configured`, the URLs, the agent id and whether a key is set
+(never the key). Without the three values the route keeps the local
+single-endpoint runtime and stores conversations in SQLite.
 
 ## 8. Operational details that survive a rebuild, restart or data restore
 

@@ -285,8 +285,11 @@ OPENco. sign-in setup.
 Application code is MIT (see [LICENSE](LICENSE)). Upstream application templates
 are pinned as read-only git submodules under `upstream/` (and
 `bots/openmausbot/upstream`), each keeping its own license; no upstream source is
-imported into the build. CopilotKit Intelligence is separately licensed and is
-not used here. Details: [docs/LICENSING.md](docs/LICENSING.md).
+imported into the build. CopilotKit Intelligence is separately licensed; the
+owner chat runs on a self-hosted Intelligence deployment when it is configured
+(`INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL`,
+`CPK_INTELLIGENCE_API_KEY`), and works without it. Details:
+[docs/LICENSING.md](docs/LICENSING.md) and [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Live model mode
 

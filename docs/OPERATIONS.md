@@ -353,7 +353,7 @@ them again.
 3. Use a secret manager for provider keys; rotate them outside the repo.
 4. Set a realistic yearly budget. It is measured monthly and reviewed quarterly on performance; it never stops work.
 5. Keep `.data` out of version control and back it up (database + artifacts).
-6. Review `docs/LICENSING.md` before adding Intelligence or paid providers.
+6. Review `docs/LICENSING.md` before changing CopilotKit Intelligence or paid provider terms.
 
 ## Live model backend (OpenAI-compatible gateway)
 
@@ -361,6 +361,19 @@ them again.
 pinned to `llm` stays live even in deterministic mode. The endpoint, key and model
 come from `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENCOMPANY_MODEL`. Nothing about
 the model is hard-coded, so any OpenAI-compatible gateway works.
+
+## Owner chat on CopilotKit Intelligence
+
+Set `INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL` and
+`CPK_INTELLIGENCE_API_KEY` (optionally `COPILOTKIT_INTELLIGENCE_AGENT_ID`) to run
+the owner chat on the self-hosted Intelligence v2 runtime. `POST /api/copilotkit`
+then authenticates the owner session and delegates to `createCopilotRuntimeHandler`
+in single-route mode; the `opencompany` agent still asks the OpenMaus root
+controller first and falls back to the gateway model. Clear any of the three
+values to return to the local runtime. Check `GET /api/integrations/status`
+(`intelligence.configured`) after a deploy; if the self-hosted license is
+expired, Intelligence reports entitlements as degraded and memory features are
+unavailable until it is renewed.
 
 This installation was verified against the Innotel gateway
 (`https://gateway.innotel.us/v1`) with a key issued by the OmniRoute management API

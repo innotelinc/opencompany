@@ -44,18 +44,25 @@ Initialize the pinned copies with `npm run upstream:init` (or
 not modified or imported into the build. `src/lib/domain/upstream.ts` holds the
 committed catalogue the marketplace displays.
 
-## CopilotKit Intelligence — separately licensed
+## CopilotKit Intelligence — separately licensed, self-hosted
 
 OpenBot, OpenDuet, OpenDots and OpenMuse all depend on **CopilotKit
 Intelligence** for durable threads, memory and governance. Intelligence is
-**not** MIT and is **not** included or required here:
+**not** MIT and is **not** part of this repository's MIT application code:
 
-- This project stores conversations in its own SQLite-backed CopilotKit runtime
-  and does not use Intelligence APIs, an Intelligence project key, or the
-  `@copilotkit/channels` / Intelligence packages.
-- If you later adopt Intelligence, review its self-hosting/production license
-  terms at docs.copilotkit.ai. Do not describe a deployment as fully open source
-  if Intelligence is added.
+- OpenCompany connects to a **self-hosted** Intelligence deployment for the
+owner chat when `INTELLIGENCE_API_URL`, `INTELLIGENCE_GATEWAY_WS_URL` and
+`CPK_INTELLIGENCE_API_KEY` are set. Intelligence then owns durable threads,
+runs and memory, and OpenCompany supplies the `opencompany` AG-UI agent
+(`src/lib/engine/copilotkit-agent.ts`, served by
+`src/app/api/copilotkit/route.ts` through the v2 `CopilotRuntime` and
+`createCopilotRuntimeHandler`).
+- No Intelligence package, license file or project key is redistributed in this
+repository, and the app keeps its local single-endpoint runtime as the default
+when the three values are absent.
+- A deployment that turns Intelligence on needs a valid license from
+CopilotKit. Review its self-hosting/production license terms at
+docs.copilotkit.ai. Do not describe such a deployment as fully open source.
 
 ## What is and isn't freely redistributable
 
@@ -64,7 +71,7 @@ dependencies (subject to their own notices).
 
 Not covered by this repository's MIT license:
 
-- CopilotKit Intelligence, if you add it.
+- CopilotKit Intelligence (self-hosted, separately licensed), when you enable it.
 - Your model provider's API and terms.
 - Any deployment, email, payment or connected-app provider you wire in.
 - Third-party assets or customer content you load into a deployment.

@@ -5,6 +5,7 @@ import { openMausStatus } from "@/lib/integrations/openmaus";
 import { voiceStatus } from "@/lib/integrations/voice";
 import { desktopStatus } from "@/lib/integrations/desktop";
 import { atheniqStatus } from "@/lib/integrations/atheniq";
+import { intelligenceStatus } from "@/lib/integrations/intelligence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export async function GET() {
     ok: true,
     openmaus: openMausStatus(),
     atheniq: atheniqStatus(),
+    intelligence: intelligenceStatus(),
     voice: voiceStatus(),
     desktop: desktopStatus(),
   });

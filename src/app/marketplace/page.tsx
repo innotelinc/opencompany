@@ -24,7 +24,7 @@ export default async function MarketplacePage() {
             Five MIT and Apache-2.0 templates are pinned as git submodules under <code>{catalogue.root}/</code>.
             Each keeps its own license. No upstream source is modified or imported at build time, and CopilotKit
             Intelligence — which several of the upstream templates use — is separately licensed and not redistributed
-            here.
+            here; OpenCompany can connect to a self-hosted Intelligence deployment for the owner chat.
           </p>
         </div>
         <Badge tone={catalogue.checkedOut === catalogue.templates.length ? "ok" : "info"}>

@@ -598,7 +598,8 @@ export default async function AdministrationPage() {
               : "their source is not included in this image."}{" "}
             <Link href="/marketplace">Open the Marketplace →</Link>{" "}
             Several upstream templates depend on <strong>CopilotKit Intelligence</strong>, which is separately licensed
-            and not redistributed here; this app neither uses nor requires it.
+            and not redistributed here. This app connects to a self-hosted Intelligence deployment for the owner
+            chat when configured, and works without it.
           </p>
           <dl className="kv">
             <dt>Voice</dt>

@@ -160,6 +160,18 @@ export function getConfig() {
         sttModel: process.env.OPENCOMPANY_STT_MODEL?.trim() ?? "Systran/faster-whisper-base",
         timeoutMs: num(process.env.OPENCOMPANY_VOICE_TIMEOUT_MS, 60_000),
       },
+      // CopilotKit Intelligence (self-hosted). When the API address, the
+      // realtime gateway address and the project API key are all present, the
+      // owner chat runs on the Intelligence v2 runtime (durable threads, runs,
+      // memory). Without them the console keeps the local single-endpoint runtime.
+      intelligence: {
+        url: (process.env.INTELLIGENCE_API_URL ?? process.env.COPILOTKIT_INTELLIGENCE_URL ?? "").trim().replace(/\/+$/, ""),
+        wsUrl: (process.env.INTELLIGENCE_GATEWAY_WS_URL ?? process.env.COPILOTKIT_INTELLIGENCE_WS_URL ?? "")
+          .trim()
+          .replace(/\/+$/, ""),
+        apiKey: (process.env.CPK_INTELLIGENCE_API_KEY ?? process.env.COPILOTKIT_INTELLIGENCE_API_KEY ?? "").trim(),
+        agentId: process.env.COPILOTKIT_INTELLIGENCE_AGENT_ID?.trim() || "opencompany",
+      },
       // Desktop computers: one isolated container per bot, replacing a hosted
       // computer service. The Docker Engine API is called directly.
       desktop: {
