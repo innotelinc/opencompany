@@ -615,34 +615,35 @@ needs an owner session and returns the Coolify deployment uuid rather than waiti
 because the caller is usually the container being replaced;
 `updateInPlace()` in `src/lib/engine/coolify.ts` is the waiting variant, for workers.
 
-Only one host runs the application, and here it is i2: Coolify runs it as one
-container with the `opencompany-data` volume and publishes port 3001. The public
-front still forwards to i1 on port 3000, so i1 runs `opencompany-forward.service`,
-a plain TCP forward to `192.168.1.52:3001`. That keeps one public origin and one copy
-of the application; i1's application units and its old checkout were removed on
-2026-11-20 (see below), so only the forward remains. `docs/ROLLING-UPDATES.md`
-plans removing the port mapping in favour of Coolify's rolling update.
-
-As of 2026-12-26 the live path differs from that description: the public front
-(Nginx Proxy Manager on i4, 192.168.1.54) sends `opencompany.innotel.site` directly
-to `192.168.1.51:3001`, where the Coolify container on host `i1` publishes its port,
-and no forward is installed there. `192.168.1.113:3000` and `192.168.1.52:3001`
-both answer nothing from the edge. The forward, its retry bound and the update
-steps below apply once it is installed and the proxy host points at it.
+Only one host runs the application, and here it is i1 (192.168.1.51): the Coolify
+console on 192.168.1.85 runs it as one container with the `opencompany-data` volume
+and publishes port 3001 (`3001:3000`). Since 2026-12-27 the live path is Nginx Proxy
+Manager on i4 (192.168.1.54), proxy host 390 for `opencompany.innotel.site`, which
+sends traffic to `192.168.1.51:3000` (`opencompany-forward.service` on i1) and on
+to `127.0.0.1:3001` (the container). The forward and a pre-pull timer on i1 cover a
+container restart. That keeps one public origin and one copy of the application.
+Host i2 (192.168.1.52) runs the Telno/Dograh/MinIO stack and has no OpenCompany
+container or units. The NPM
+config backup from before the switch is
+`/data/nginx/proxy_host/390.conf.bak-oc3-20261227` in `npm-edge`.
+`docs/ROLLING-UPDATES.md` plans removing the port mapping in favour of Coolify's
+rolling update.
 
 The forward lives in this repository, so a rebuilt host gets the public path back:
 
 ```sh
-bash deploy/install-forward.sh --take-over   # once, as root, from a checkout
+bash deploy/install-forward.sh              # once, as root, from a checkout
+# --take-over also stops legacy local web, worker and auto-deploy units
 ```
 
 It installs `deploy/forward/opencompany-forward.mjs` as
 `/usr/local/bin/opencompany-forward.mjs` and the unit as
-`/etc/systemd/system/opencompany-forward.service`, stops the local web, worker and
-auto-deploy timer, then proves `/api/health` answers through the forward. Without
-`--take-over` it never stops the local application; if port 3000 is taken it fails
-and says so rather than taking the site down. `FORWARD_HOST` and
-`FORWARD_TARGET_PORT` override the destination. While Coolify replaces the
+`/etc/systemd/system/opencompany-forward.service` (default `FORWARD_PORT=3000`,
+`FORWARD_HOST=127.0.0.1`, `FORWARD_TARGET_PORT=3001`), restarts the service, and
+proves `/api/health` answers through the forward. Without `--take-over` it never
+stops a local application; if port 3000 is taken it fails and says so rather than
+taking the site down. `FORWARD_HOST`, `FORWARD_TARGET_PORT` and `FORWARD_PORT`
+override the destination and listen port. While Coolify replaces the
 container, nothing listens on the application port and every connect is refused.
 The forward holds the client connection and retries the connect every 500 ms for
 up to 30 s instead of closing at once (which the public front reports as 502 Bad
@@ -670,11 +671,12 @@ root. It installs the new file, restarts the service and checks `/api/health`
 through the forward; it does not stop the local application unless `--take-over`
 is passed (i1's local units are already disabled).
 
-This is what i1 (192.168.1.113) runs as of 2026-11-20: only the forward is `enabled`
-and `active`, so the public domain answers from the container on i2 rather than from
-a second copy here. The old checkout and its `.data` were removed on 2026-11-20;
-`/root/oc-data-backup` and the timestamped archive hold that database and the `.env`
-it ran with, for the record.
+As of 2026-12-27 i1 (192.168.1.51) runs the forward (`enabled` and `active` on
+`0.0.0.0:3000` to `127.0.0.1:3001`), the pre-pull timer, and the Coolify application
+container (`xhcfqbmdjqirmk04fe8bx2xk-…`, `0.0.0.0:3001->3000/tcp`). The public front
+reaches the application only through the forward. The old i1 checkout and its
+`.data` were removed on 2026-11-20; `/root/oc-data-backup` and the timestamped
+archive hold that database and the `.env` it ran with, for the record.
 
 ```sh
 curl -sS https://opencompany.innotel.site/api/health   # {"ok":true,…,"company":"northwind-studio"}
@@ -727,15 +729,16 @@ Coolify replaces a port-mapped Docker Image application by stopping the old
 container, pulling the image and starting the new one. The Next.js build layer is
 about 171 MB and changes on each code deploy, so that pull is downtime. The helper
 in `deploy/prepull/opencompany-prepull.sh` runs from a systemd timer on the
-application host (i2) and keeps `ghcr.io/innotelinc/opencompany:latest` warm in the
+application host (i1) and keeps `ghcr.io/innotelinc/opencompany:latest` warm in the
 host's Docker image store. Coolify's own pull then finds the layers already
 present and the gap is just the container start. The helper never stops or
 restarts a container and never prunes images. The workflow's read-only preflight
 runs for about a minute between the image push and the Coolify deploy request,
-which gives the timer time to pre-pull the new tag.
+which gives the timer time to pre-pull the new tag. The timer is installed on i1
+(`opencompany-prepull.timer`, enabled and active since 2026-12-27).
 
-Install it once, as root, on the host that runs the OpenCompany container (check
-`docker ps --filter name=xhcfqbmdjqirmk04fe8bx2xk` there):
+Install it once, as root, on the host that runs the OpenCompany container (on i1;
+check `docker ps --filter name=xhcfqbmdjqirmk04fe8bx2xk` there):
 
 ```sh
 # from a checkout of this repository on the host, or copy deploy/ to the host first
@@ -775,8 +778,8 @@ is in `docs/ROLLING-UPDATES.md`.
 The old checkout on i1 is gone as of 2026-11-20. Its database's newest row was
 `2026-11-17T10:09:16Z` — the move itself — while the Coolify copy was already at
 `2026-11-20T04:23Z`, so there was nothing to merge in either direction: the live
-volume was ahead in every table. What remains on i1 is the forward, which is the
-public path, plus these records:
+volume was ahead in every table. What remains of that checkout on i1 is these
+records:
 
 ```sh
 /root/oc-duplicate-20261120T045645Z.tar.gz   # .data and .env as they were, mode 600
@@ -785,16 +788,18 @@ public path, plus these records:
 ```
 
 `opencompany-forward.service` stays enabled and active, forwarding to
-`192.168.1.52:3001`. Its `/api/health` reports the same `workerId` as the public
-domain, which is how one copy is verified rather than assumed: two processes would
-never share that value. Rolling back to an i1-served application would mean
-restoring the archive and re-creating the units, because the archive is the record
-now, not a second deployment.
+`127.0.0.1:3001` on the same host. Its `/api/health` reports the same `workerId` as
+the public domain, which is how one copy is verified rather than assumed: two
+processes would never share that value. Rolling back to an i1-checkout deployment
+would mean restoring the archive and re-creating the units, because the archive is
+the record now, not a second deployment.
 
-Coolify's own Traefik could not start on i2 because oauth2-proxy already owns host
-port 8080 (it also wants 80 and 443), which is why the application publishes a port
-instead of a domain. The proxy is therefore stopped deliberately, with Coolify's own
-stop action, so its server check leaves it down:
+When the application ran on i2, Coolify's own Traefik could not start there because
+oauth2-proxy already owns host port 8080 (it also wants 80 and 443), which is why
+the application publishes a port instead of a domain. On i1 the container also
+publishes `3001:3000`, and the forward is the only path to it. The i2 proxy is
+stopped deliberately, with Coolify's own stop action, so its server check leaves it
+down:
 
 ```sh
 docker exec coolify php artisan tinker --execute="App\Actions\Proxy\StopProxy::run(App\Models\Server::first(), true);"
@@ -846,8 +851,7 @@ applications (`build_pack=dockerimage`), so that webhook does not queue this app
 
 The same application — same uuid, same domain, same `.data` volume — gets its new
 container; nothing creates or clones an application. `deploy.innotel.us` is the
-public front's route to Coolify; it proxies to `192.168.1.113:8000`, which forwards
-to Coolify on `192.168.1.52:8000`.
+public front's route to the Coolify console on `192.168.1.85:8000`.
 
 For a Git-based application (not Docker Image), the repository's push webhook
 `https://deploy.innotel.us/webhooks/source/github/events/manual` matches by repository

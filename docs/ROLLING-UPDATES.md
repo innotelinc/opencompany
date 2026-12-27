@@ -4,13 +4,13 @@ Status: plan only. Nothing in this file changes the running deployment.
 
 ## Current state and why the gap exists
 
-- Public path: OpenResty edge → i1 `opencompany-forward.service` (`:3000`) →
-  i2 `:3001` (Docker host port publish) → one OpenCompany container that runs web,
-  worker, backup scheduler, AthenIQ scheduler and migrations.
-- Live path as of 2026-12-26 differs: the NPM Edge on i4 (`192.168.1.54`) sends
-  `opencompany.innotel.site` directly to `192.168.1.51:3001`, where the Coolify
-  container on host `i1` publishes its port. No forward is installed there, and
-  `192.168.1.113:3000` and `192.168.1.52:3001` answer nothing from the edge.
+- Public path (live since 2026-12-27): NPM Edge on i4 (`192.168.1.54`), proxy host
+  390 for `opencompany.innotel.site` → i1 `opencompany-forward.service` (`:3000`) →
+  `127.0.0.1:3001` (Docker host port publish) → one OpenCompany container on i1 that
+  runs web, worker, backup scheduler, AthenIQ scheduler and migrations.
+- The Coolify console on `192.168.1.85` manages the application
+  (`xhcfqbmdjqirmk04fe8bx2xk`) on server `i1-local`; host i2 (`192.168.1.52`) runs
+  the Telno/Dograh/MinIO stack and has no OpenCompany container or units.
 - Because the app publishes host port 3001, Coolify uses its **stop then start**
   path. Its docs and v4.7.10 source (`ApplicationDeploymentJob::rolling_update()`)
   show the order: stop and remove the old container → `docker compose pull` →
@@ -19,10 +19,10 @@ Status: plan only. Nothing in this file changes the running deployment.
 - Measured on 2026-12-26: deploy at 08:31 had a gap of about 2.5–3 minutes (new
   worker started 08:34:31, site healthy 08:34:38); the 07:07 deploy with a fast
   pull had a gap of about 20–30 s.
-- Mitigations already in the repository (no architecture change): the i1 forward
-  retries a refused connect for up to 30 s, a systemd timer on i2 pre-pulls the
-  image, and the container entrypoint runs the public site publish once instead of
-  twice.
+- Mitigations already in the repository and live (no architecture change): the i1
+  forward retries a refused connect for up to 30 s, a systemd timer on i1 pre-pulls
+  the image, and the container entrypoint runs the public site publish once instead
+  of twice.
 - Goal: Coolify's **rolling update** replaces the container without a 502: start
   the new container beside the old one, wait for its health check, wait the drain
   time, then remove the old one.
@@ -48,40 +48,42 @@ From Coolify's docs and `rolling_update()` in the source:
    volume, additive migrations, and only one copy running worker and schedulers
    (workstream 3).
 
-## Workstream 1 — proxy routing on i2 and the port conflict
+## Workstream 1 — proxy routing on the application host and the port conflict
 
-Facts from `docs/OPERATIONS.md`: `oauth2-proxy` owns host ports 80, 443 and 8080
-on i2. Coolify's proxy (`coolify-proxy`, Traefik) was therefore force-stopped
-(`force_stop=1`). The app publishes port 3001 directly, and the i1 forward targets
-`192.168.1.52:3001`.
+The application runs on i1 (`i1-local`), where the forward listens on port 3000
+and the container publishes port 3001. As of 2026-12-27 nothing listens on i1
+ports 80 or 443; check 8080 before starting Coolify's proxy (`coolify-proxy`,
+Traefik) there. The NPM Edge on i4 terminates TLS and forwards plain HTTP to
+`192.168.1.51:3000`. (The earlier second Coolify on i2 keeps its proxy stopped:
+`oauth2-proxy` owns 80, 443 and 8080 there, and i2 no longer runs OpenCompany.)
 
-Rule: do not touch `oauth2-proxy` and do not free 80/443/8080. Give the Coolify
-proxy its own free host ports and keep TLS termination at the OpenResty edge.
+Rule: do not touch `oauth2-proxy` on i2 and do not free its ports. Give the
+Coolify proxy on i1 free host ports if 80/443/8080 are taken, and keep TLS
+termination at the NPM Edge.
 
 Steps:
 
-1. On i2 as root, inventory listeners and pick free ports for the proxy HTTP,
+1. On i1 as root, inventory listeners and pick free ports for the proxy HTTP,
    HTTPS and dashboard entries:
    `ss -ltnp` and `docker ps --format '{{.Names}} {{.Ports}}'`.
    Binding the proxy ports to the LAN IP (for example
-   `192.168.1.52:8081:80`) is narrower than all interfaces; Coolify's port check
-   supports host-IP bindings.
-2. In Coolify: **Server → i2 → Proxy → Configuration**. Change only the host side
+   `192.168.1.51:8081:80`) is narrower than all interfaces; Coolify's port check
+   supports host-IP bindings. Do not use 3000 (forward) or 3001 (container).
+2. In Coolify: **Server → i1 → Proxy → Configuration**. Change only the host side
    of the `ports` list, e.g. `80:80` → `8081:80`, `443:443` → `8443:443`,
    `443:443/udp` → `8443:443/udp`, `8080:8080` → `8082:8080` (or remove the
    dashboard mapping if unused). Do not edit `/data/coolify/proxy/docker-compose.yml`
    over SSH: Coolify keeps its own copy and writes it back on start.
-3. Clear the force-stop and start the proxy from **Server → Proxy** (the tinker
-   command in `docs/OPERATIONS.md` set `force_stop=1`). Verify with
-   `docker ps | grep coolify-proxy` and `ss -ltnp` that it listens only on the
-   chosen ports and not on 80/443/8080.
+3. If the proxy was force-stopped, clear that flag in Coolify and start the proxy
+   from **Server → Proxy**. Verify with `docker ps | grep coolify-proxy` and
+   `ss -ltnp` that it listens only on the chosen ports and not on 3000 or 3001.
 4. Use an `http://` domain for the application (workstream 2): Coolify then
    generates an HTTP router without a TLS certificate resolver or HTTPS redirect.
    The i1 forward stays plain TCP and passes the Host header unchanged, so Traefik
    matches on `Host: opencompany.innotel.site`.
 5. Test routing before cutting over: with the domain set and the port mapping
    still in place, request the app through the proxy from i1:
-   `curl -H 'Host: opencompany.innotel.site' http://i2:8081/api/health`.
+   `curl -H 'Host: opencompany.innotel.site' http://127.0.0.1:8081/api/health`.
 6. Keep the i1 retry logic: it also covers a proxy restart.
 
 Fallback if Coolify's own proxy cannot be remapped cleanly: run a separate
@@ -184,18 +186,18 @@ Design: an "active owner" lease in SQLite.
 
 ## Host and application checks before cutover
 
-- **Memory headroom on i2**: two containers overlap for the start period plus the
+- **Memory headroom on i1**: two containers overlap for the start period plus the
   drain time (Next.js plus worker per container). Measure `free -m` and the
-  container memory limit; keep the health-check start period short to keep the
-  overlap short. If memory is tight, raise the host limit first.
+  container memory limit (512 MB today); keep the health-check start period short
+  to keep the overlap short. If memory is tight, raise the host limit first.
 - **SQLite during overlap**: both containers open `.data/opencompany.db` (WAL);
   migrations are additive. Confirm the busy timeout under concurrent writes, and
   run a real deploy with traffic against the app.
 - **Proxy behaviour**: WebSocket and streaming requests, 1 MB request bodies, and
   redirects from the app (`OPENCO_PUBLIC_URL`) through Traefik.
-- **Coolify version** on i2: confirm the dashboard supports proxy port edits and
-  rolling updates (v4.7.10 has `rolling_update()` and proxy configuration in the
-  dashboard).
+- **Coolify version** on the console host (192.168.1.85): confirm the dashboard
+  supports proxy port edits and rolling updates (v4.7.10 has `rolling_update()` and
+  proxy configuration in the dashboard).
 - **Edge read timeout**: Nginx Proxy Manager on i4 sets `proxy_read_timeout 90s`
   for `opencompany.innotel.site` in its `/etc/nginx/nginx.conf` (not nginx's 60 s
   default; no per-host override), so keep `FORWARD_RETRY_MS` at or below 60 s; the
@@ -219,11 +221,11 @@ Design: an "active owner" lease in SQLite.
 
 ## Suggested order
 
-1. Forward retry, pre-pull timer and single publish (already in this change):
+1. Forward retry, pre-pull timer and single publish (live on i1 since 2026-12-27):
    smaller gap, no architecture change.
 2. Add `deploy/healthcheck.mjs` and the standby/lease mode behind a flag; test
    with two containers locally or with Compose.
-3. Proxy on i2 (free ports) and verify routing while the port mapping still
+3. Proxy on i1 (free ports) and verify routing while the port mapping still
    exists.
 4. Maintenance window: switch the forward to the proxy port, remove the port
    mapping, deploy once (stop then start), then deploy again with the rolling

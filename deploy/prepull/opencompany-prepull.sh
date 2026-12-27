@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Pre-pull the OpenCompany image on the application host (i2).
+# Pre-pull the OpenCompany image on the application host (i1).
 #
 # Coolify replaces a port-mapped Docker Image application by stopping the old
 # container, pulling the image and starting the new one. The Next.js build layer

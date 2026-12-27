@@ -1,6 +1,7 @@
-// The public front proxies to i1 on port 3000; the application itself runs on i2.
-// This forwards that port straight through, so the public URL keeps one origin and one
-// copy of the application, with no DNS or proxy change when it moves.
+// The public front proxies to i1 on port 3000; the OpenCompany container runs on the
+// same host and publishes port 3001. This forwards port 3000 to 127.0.0.1:3001, so the
+// public URL keeps one origin and one copy of the application, with no DNS or proxy
+// change when the container is replaced. Set FORWARD_HOST to target another host.
 //
 // Plain TCP on purpose: the TLS-terminating proxy in front still owns the certificate,
 // the Host header arrives unchanged, and the application never learns it moved.
@@ -16,7 +17,7 @@
 // Environment:
 //   FORWARD_PORT                port to listen on (default 3000)
 //   FORWARD_BIND                address to listen on (default 0.0.0.0)
-//   FORWARD_HOST                application host (default 192.168.1.52)
+//   FORWARD_HOST                application host (default 127.0.0.1)
 //   FORWARD_TARGET_PORT         application port (default 3001)
 //   FORWARD_RETRY_MS            longest wait for a refused upstream (default 30000;
 //                               the NPM Edge in front has a 90 s read timeout, so
@@ -39,7 +40,7 @@ const readNumber = (name, fallback, minimum) => {
 
 const listenHost = process.env.FORWARD_BIND?.trim() || "0.0.0.0";
 const listenPort = readNumber("FORWARD_PORT", 3000, 0);
-const targetHost = process.env.FORWARD_HOST?.trim() || "192.168.1.52";
+const targetHost = process.env.FORWARD_HOST?.trim() || "127.0.0.1";
 const targetPort = readNumber("FORWARD_TARGET_PORT", 3001, 1);
 const retryWindowMs = readNumber("FORWARD_RETRY_MS", 30_000, 0);
 const retryIntervalMs = readNumber("FORWARD_RETRY_INTERVAL_MS", 500, 1);

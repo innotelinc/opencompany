@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 #
-# Keep the public path alive when the application moves off this host.
+# Keep the public path alive when the application container is replaced.
 #
-# The public front proxies to this box on port 3000. When the application runs
-# somewhere else, this installs a plain TCP forward on that port so the domain keeps
-# working without touching DNS or the front proxy.
+# The public front proxies to this box on port 3000. On the live host (i1) the
+# OpenCompany container publishes port 3001, so this installs a plain TCP forward to
+# 127.0.0.1:3001 and the domain keeps working without touching DNS or the front proxy.
+# Set FORWARD_HOST when the application runs on another host.
 #
 # Run once, as root, from a checkout of this repository:
 #
 #   bash deploy/install-forward.sh                      # defaults from the unit file
-#   FORWARD_HOST=192.168.1.52 FORWARD_TARGET_PORT=3001 bash deploy/install-forward.sh
+#   FORWARD_HOST=127.0.0.1 FORWARD_TARGET_PORT=3001 bash deploy/install-forward.sh
 #
 # The forward needs port 3000 free, so it is installed and started here, but the
 # local application is only stopped when --take-over is passed. Without it, this
 # fails loudly on "address already in use" rather than taking the site down.
 #
-# Undo:
+# Undo (retarget the public front first):
 #   systemctl disable --now opencompany-forward.service
-#   systemctl enable --now opencompany-web.service opencompany-worker.service
 #
 set -euo pipefail
 
