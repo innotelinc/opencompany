@@ -5,7 +5,7 @@ import { closeDb } from "../src/lib/db";
 import { seedCompany } from "../scripts/seed";
 import { cleanup } from "./helpers";
 import { OpenCompanyAgent } from "../src/lib/engine/copilotkit-agent";
-import { intelligenceStatus } from "../src/lib/integrations/intelligence";
+import { intelligenceRuntimeReady, intelligenceStatus, resetIntelligenceEntitlementCache } from "../src/lib/integrations/intelligence";
 
 const companyId = seedCompany();
 
@@ -65,6 +65,25 @@ test("intelligence status stays off until all three settings exist", () => {
     if (saved.key === undefined) delete process.env.CPK_INTELLIGENCE_API_KEY;
     else process.env.CPK_INTELLIGENCE_API_KEY = saved.key;
   }
+});
+
+test("intelligence runtime is used only when entitlements are active", async () => {
+  resetIntelligenceEntitlementCache();
+  const settings = { url: "https://cpk.example.test", apiKey: "cpk-local_test" };
+  const answer = (status: string, ok = true): typeof fetch =>
+    (async () => new Response(JSON.stringify({ status }), { status: ok ? 200 : 403 })) as unknown as typeof fetch;
+
+  assert.equal(await intelligenceRuntimeReady(settings, answer("active"), 1000), true);
+  resetIntelligenceEntitlementCache();
+  assert.equal(await intelligenceRuntimeReady(settings, answer("degraded"), 2000), false);
+  resetIntelligenceEntitlementCache();
+  const unreachable = (async () => {
+    throw new Error("connect ECONNREFUSED");
+  }) as unknown as typeof fetch;
+  assert.equal(await intelligenceRuntimeReady(settings, unreachable, 3000), false);
+  resetIntelligenceEntitlementCache();
+  assert.equal(await intelligenceRuntimeReady({ url: "", apiKey: "" }, answer("active"), 4000), false);
+  resetIntelligenceEntitlementCache();
 });
 
 test("OpenCompany agent streams the OpenMaus reply as AG-UI events", async () => {

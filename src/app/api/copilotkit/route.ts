@@ -14,6 +14,7 @@ import { getCompany, getHumanMember } from "@/lib/domain/repo";
 import { resolveSessionToken, SESSION_COOKIE } from "@/lib/auth";
 import { OpenCompanyChatAdapter } from "@/lib/engine/copilotkit-adapter";
 import { OpenCompanyAgent } from "@/lib/engine/copilotkit-agent";
+import { intelligenceRuntimeReady } from "@/lib/integrations/intelligence";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,7 +104,10 @@ export async function POST(request: Request) {
   }
 
   const intel = config.integrations.intelligence;
-  const intelligenceOn = Boolean(intel.url && intel.wsUrl && intel.apiKey);
+  const configured = Boolean(intel.url && intel.wsUrl && intel.apiKey);
+  // A configured but expired license (or an unreachable API) falls back to the
+  // local runtime so the owner chat keeps working until entitlements are active.
+  const intelligenceOn = configured && (await intelligenceRuntimeReady({ url: intel.url, apiKey: intel.apiKey }));
   if (intelligenceOn) {
     const session = await sessionFromRequest(request);
     if (!session) return fail("Sign in to continue.", 401);

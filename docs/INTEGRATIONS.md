@@ -451,6 +451,12 @@ threads, runs and memory. `GET /api/integrations/status` reports
 (never the key). Without the three values the route keeps the local
 single-endpoint runtime and stores conversations in SQLite.
 
+Before a chat request uses the v2 runtime, the route checks
+`GET /api/entitlements/runtime` (cached for one minute). Only `status: "active"`
+turns Intelligence on for that request; an expired self-hosted license (for
+example `RUNTIME_ENTITLEMENTS_SELF_HOSTED_EXPIRED`) or an unreachable API falls
+back to the local runtime so the owner chat keeps working.
+
 ## 8. Operational details that survive a rebuild, restart or data restore
 
 Two things about this integration do not live in this repository and can come back if a

@@ -371,9 +371,11 @@ then authenticates the owner session and delegates to `createCopilotRuntimeHandl
 in single-route mode; the `opencompany` agent still asks the OpenMaus root
 controller first and falls back to the gateway model. Clear any of the three
 values to return to the local runtime. Check `GET /api/integrations/status`
-(`intelligence.configured`) after a deploy; if the self-hosted license is
-expired, Intelligence reports entitlements as degraded and memory features are
-unavailable until it is renewed.
+(`intelligence.configured`) after a deploy. The chat route checks
+`/api/entitlements/runtime` (cached for a minute) before it uses the v2 runtime;
+if the self-hosted license is expired the entitlements are degraded, the owner
+chat falls back to the local runtime, and the Intelligence thread and memory
+features stay unavailable until the license is renewed.
 
 This installation was verified against the Innotel gateway
 (`https://gateway.innotel.us/v1`) with a key issued by the OmniRoute management API
