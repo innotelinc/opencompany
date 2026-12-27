@@ -94,6 +94,32 @@ and remove the old container, pull, start the new one. The i1 forward retry
    released and the new container took it over on TTL expiry ~16 s later. Fixed
    in this repository by running the supervisor directly under node and
    releasing the lease by expiry.
+8. Second rolling deploy (07:37:32–07:38:23 UTC, image `a00208b`) replaced the
+   image with the fixed supervisor, but the old container still ran the
+   previous image (supervisor under `npx`). It did not release the lease; the
+   new container took over on TTL expiry and started its worker at 07:38:36.
+   One health probe timed out for 6 s at 07:38:20 while Traefik still targeted
+   the removed old container.
+9. Manual Redeploy in Coolify (07:49:59–07:53:22 UTC, image built from
+   `5fa579e`) validated the fixed handover. The new container was healthy at
+   07:53:13; the old container (image with the fixed supervisor) stopped the
+   worker, backup-scheduler and atheniq-scheduler in parallel, logged
+   `released the background_owner lease` at 07:53:18.14, stopped web and exited
+   cleanly. The new container acquired the lease at 07:53:20.12 (2 s poll) and
+   started the worker and both schedulers. `/api/health` switched once from
+   `worker-326-my5je8hw` to `worker-254-my5jx6yp` at 07:53:22.88. A 1.6 s probe
+   loop got HTTP 200 on every request through the switch (07:53:15–07:53:39
+   UTC, no 502/503/reset); the database had one active `background_owner` lease
+   (new container) and one worker lease. A second, slower probe loop timed out
+   once after 6 s at 07:53:21 (NPM Edge logged 499) while the 1.6 s loop kept
+   returning 200.
+10. Observed limits: the deploy pulled and extracted the image on i1 for about
+    3 minutes. During extraction, health probes slowed to 3–6 s and one timed
+    out after 6 s on both probe loops (07:52:04 UTC), before the new container
+    started. Two more 6 s probe stalls occurred after the deploy (07:55:06 and
+    07:55:57 UTC) while the new container otherwise served normally. A follow-up
+    45 s probe at 08:06 UTC (26 requests) had 0 errors and max 0.31 s. The
+    cause of these stalls was not found; they remain open.
 
 ## Rollback
 
@@ -127,3 +153,9 @@ and remove the old container, pull, start the new one. The i1 forward retry
 - Deliberately failing image: health check fails, Coolify removes the new
   container, the old container keeps serving.
 - Rollback drill: restore the port mapping and point the forward back to 3001.
+
+Exercised on 2026-12-27 by deploy 1399: request loop, deployment log,
+overlap without a published host port, old and new container logs, single
+`background_owner` lease and worker lease, memory 432 MiB of 512 MiB, and a
+follow-up 45 s probe (26 requests, 0 errors, max 0.31 s). Not run yet:
+deliberately failing image, rollback drill.
