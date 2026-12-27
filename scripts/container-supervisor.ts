@@ -1,11 +1,11 @@
 /**
  * PID1 container supervisor for the rolling-update web-only standby mode.
  *
- * Today the Docker entrypoint runs web, worker, backup scheduler and AthenIQ
- * scheduler in every container. In a Coolify rolling update the old and new
- * containers overlap for at least the health check (start period plus retries)
- * and the drain time, so two copies would run two workers and two schedulers,
- * which breaks the "one copy" rule in docs/OPERATIONS.md.
+ * Without standby mode the Docker entrypoint runs web, worker, backup scheduler
+ * and AthenIQ scheduler in every container. In a Coolify rolling update the old
+ * and new containers overlap for at least the health check (start period plus
+ * retries) and the drain time, so two copies would run two workers and two
+ * schedulers, which breaks the "one copy" rule in docs/OPERATIONS.md.
  *
  * This script splits the container start into two groups:
  *   - Always: web server (npm start, one publish through prestart).
@@ -22,44 +22,87 @@
  *
  * Today a single container takes the lease immediately.
  *
- * Opt-in: this mode only activates when OPENCOMPANY_STANDBY_MODE is a truthy
- * value. Without it the container starts the web server and the background group
- * together, the same as the current entrypoint.
+ * Opt-in: this mode only activates when OPENCOMPANY_STANDBY_MODE is set to 1
+ * (or true/yes/on). Without it the container starts the web server and the
+ * background group together, the same as the original entrypoint.
  *
- * This is one step of the rolling-update plan in docs/ROLLING-UPDATES.md. It does
- * not change the proxy, the port mapping, or the public front.
+ * This is one step of the rolling-update plan in docs/ROLLING-UPDATES.md.
  */
 
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getDb, nowIso } from "@/lib/db";
 import { acquireLease } from "@/lib/domain/repo";
-import { addSeconds } from "@/lib/db";
 
-const STANDBY_MODE = Boolean(process.env.OPENCOMPANY_STANDBY_MODE);
+const STANDBY_MODE = /^(1|true|yes|on)$/i.test((process.env.OPENCOMPANY_STANDBY_MODE ?? "").trim());
 
 const LEASE_NAME = "background_owner";
 const LEASE_TTL_SECONDS = 20;
 const LEASE_RENEW_SECONDS = 5;
+const RESTART_DELAY_MS = 10_000;
+const STOP_TIMEOUT_MS = 10_000;
+
+type ExitListener = (code: number | null, signal: string | null) => void;
 
 interface Child {
-  process: ReturnType<typeof spawn>;
-  name: string;
+  readonly name: string;
+  readonly started: boolean;
   stop: () => Promise<void>;
-  started: boolean;
+  onExit: (listener: ExitListener) => void;
 }
+
+const log = (message: string, ...args: unknown[]): void => {
+  console.log(`[container-supervisor] ${message}`, ...args);
+};
 
 const spawnChild = (
   name: string,
   command: string,
   args: string[],
+  options: { restart?: boolean; onExit?: ExitListener } = {},
 ): Child => {
-  const child = spawn(command, args, {
-    stdio: ["inherit", "inherit", "inherit"],
-    env: { ...process.env },
-  });
-
+  let child: ReturnType<typeof spawn> | null = null;
   let stopped = false;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let exitListener: ExitListener | null = options.onExit ?? null;
+  let stopResolve: (() => void) | null = null;
+
+  const start = (): void => {
+    const proc = spawn(command, args, {
+      stdio: ["inherit", "inherit", "inherit"],
+      env: { ...process.env },
+    });
+    child = proc;
+
+    proc.on("error", (error) => {
+      console.error(`[container-supervisor] ${name} error: ${error.message}`);
+    });
+
+    proc.once("exit", (code, signal) => {
+      if (child === proc) child = null;
+      if (stopped) {
+        stopResolve?.();
+        stopResolve = null;
+        return;
+      }
+      if (exitListener) exitListener(code, signal);
+      if (options.restart) {
+        log(
+          "%s exited (code %s, signal %s); restarting in %ds",
+          name,
+          code ?? "-",
+          signal ?? "-",
+          RESTART_DELAY_MS / 1000,
+        );
+        restartTimer = setTimeout(() => {
+          restartTimer = null;
+          if (!stopped) start();
+        }, RESTART_DELAY_MS);
+      }
+    });
+  };
+
+  start();
 
   const stop = (): Promise<void> =>
     new Promise<void>((resolve) => {
@@ -68,19 +111,34 @@ const spawnChild = (
         return;
       }
       stopped = true;
-      child.once("exit", () => resolve());
-      child.kill("SIGTERM");
-      setTimeout(() => {
-        if (!child.killed) child.kill("SIGKILL");
-      }, 10_000).unref();
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+        resolve();
+        return;
+      }
+      if (!child || child.exitCode !== null) {
+        resolve();
+        return;
+      }
+      const proc = child;
+      stopResolve = resolve;
+      proc.kill("SIGTERM");
+      const force = setTimeout(() => {
+        if (proc.exitCode === null) proc.kill("SIGKILL");
+      }, STOP_TIMEOUT_MS);
+      force.unref();
+      proc.once("exit", () => clearTimeout(force));
     });
 
   return {
-    process: child,
     name,
-    stop,
     get started() {
-      return !stopped && child.exitCode === null;
+      return !stopped && child !== null && child.exitCode === null;
+    },
+    stop,
+    onExit(listener: ExitListener) {
+      exitListener = listener;
     },
   };
 };
@@ -96,24 +154,12 @@ const tryAcquireLease = (): boolean => {
   return acquireLease(LEASE_NAME, owner, LEASE_TTL_SECONDS);
 };
 
-const renewLease = async (): Promise<void> => {
+const renewLease = (): void => {
   const owner = leaseIdentity();
   const acquired = acquireLease(LEASE_NAME, owner, LEASE_TTL_SECONDS);
   if (!acquired) {
-    throw new Error(
-      `lost the ${LEASE_NAME} lease; the background group should stop`,
-    );
+    throw new Error(`lost the ${LEASE_NAME} lease; the background group should stop`);
   }
-};
-
-const waitForLease = async (): Promise<void> => {
-  while (!tryAcquireLease()) {
-    await sleep(2_000);
-  }
-};
-
-const log = (message: string, ...args: unknown[]): void => {
-  console.log(`[container-supervisor] ${message}`, ...args);
 };
 
 const backgroundCommands = (): Array<{ name: string; command: string; args: string[] }> => {
@@ -148,11 +194,7 @@ const backgroundCommands = (): Array<{ name: string; command: string; args: stri
 };
 
 const startWeb = (): Child => {
-  return spawnChild(
-    "web",
-    "npm",
-    ["start"],
-  );
+  return spawnChild("web", "npm", ["start"]);
 };
 
 const startBackground = async (): Promise<Child[]> => {
@@ -160,7 +202,7 @@ const startBackground = async (): Promise<Child[]> => {
 
   for (const command of backgroundCommands()) {
     log("starting background %s", command.name);
-    const child = spawnChild(command.name, command.command, command.args);
+    const child = spawnChild(command.name, command.command, command.args, { restart: true });
     children.push(child);
   }
 
@@ -182,7 +224,7 @@ const stopBackground = async (children: Child[]): Promise<void> => {
   }
 };
 
-const releaseLease = async (): Promise<void> => {
+const releaseLease = (): void => {
   const db = getDb();
   const row = db
     .prepare("SELECT owner FROM leases WHERE name = ?")
@@ -199,29 +241,12 @@ const releaseLease = async (): Promise<void> => {
   log("released the %s lease", LEASE_NAME);
 };
 
-const renewLoop = async (): Promise<void> => {
-  while (true) {
-    await sleep(LEASE_RENEW_SECONDS * 1000);
-    await renewLease();
+const waitForLease = async (isStopping: () => boolean): Promise<boolean> => {
+  while (!tryAcquireLease()) {
+    if (isStopping()) return false;
+    await sleep(2_000);
   }
-};
-
-const exitGracefully = async (
-  web: Child,
-  background: Child[],
-  heldLease: boolean,
-): Promise<never> => {
-  log("received stop signal");
-
-  if (heldLease) {
-    await stopBackground(background);
-    await releaseLease();
-  }
-
-  await stopChild(web);
-
-  log("container supervisor exiting");
-  process.exit(0);
+  return true;
 };
 
 const run = async (): Promise<void> => {
@@ -229,13 +254,26 @@ const run = async (): Promise<void> => {
     log("standby mode is off; starting the web server and the background group together");
     const web = startWeb();
     const background = await startBackground();
+    let exiting = false;
+    const stopAll = async (exitCode: number): Promise<void> => {
+      if (exiting) return;
+      exiting = true;
+      await stopChild(web);
+      await stopBackground(background);
+      log("container supervisor exiting");
+      process.exit(exitCode);
+    };
+    web.onExit((code, signal) => {
+      console.error(
+        `[container-supervisor] web exited (code ${code ?? "-"}, signal ${signal ?? "-"}); stopping`,
+      );
+      void stopAll(1);
+    });
     await new Promise<void>((resolve) => {
-      const handler = async (): Promise<void> => {
+      const handler = (): void => {
         for (const signal of ["SIGTERM", "SIGINT"]) {
           process.removeListener(signal, handler);
         }
-        await stopChild(web);
-        await stopBackground(background);
         resolve();
       };
 
@@ -243,6 +281,7 @@ const run = async (): Promise<void> => {
         process.on(signal, handler);
       }
     });
+    await stopAll(0);
     return;
   }
 
@@ -251,26 +290,59 @@ const run = async (): Promise<void> => {
   const web = startWeb();
   log("web server started; waiting for the %s lease", LEASE_NAME);
 
-  await waitForLease();
-  log("acquired the %s lease; starting the background group", LEASE_NAME);
+  let stopping = false;
+  let heldLease = false;
+  let background: Child[] = [];
+  let exiting = false;
 
-  const background = await startBackground();
-
-  const heldLease = true;
-  const stop = async (): Promise<void> => {
-    await exitGracefully(web, background, heldLease);
+  const shutdown = async (exitCode: number): Promise<void> => {
+    if (exiting) return;
+    exiting = true;
+    try {
+      if (heldLease) {
+        await stopBackground(background);
+        releaseLease();
+        heldLease = false;
+      }
+      await stopChild(web);
+    } finally {
+      log("container supervisor exiting");
+      process.exit(exitCode);
+    }
   };
 
   for (const signal of ["SIGTERM", "SIGINT"]) {
-    process.on(signal, stop);
+    process.on(signal, () => {
+      stopping = true;
+      void shutdown(0);
+    });
   }
+
+  web.onExit((code, signal) => {
+    if (stopping) return;
+    console.error(
+      `[container-supervisor] web exited (code ${code ?? "-"}, signal ${signal ?? "-"}); stopping`,
+    );
+    stopping = true;
+    void shutdown(1);
+  });
+
+  if (!(await waitForLease(() => stopping))) return;
+  log("acquired the %s lease; starting the background group", LEASE_NAME);
+  heldLease = true;
+  background = await startBackground();
 
   const renew = async (): Promise<void> => {
     try {
-      await renewLoop();
+      while (!stopping) {
+        await sleep(LEASE_RENEW_SECONDS * 1000);
+        if (stopping) break;
+        renewLease();
+      }
     } catch (error) {
       log("lease renewal failed: %s", error instanceof Error ? error.message : String(error));
-      await stop();
+      stopping = true;
+      await shutdown(1);
     }
   };
 

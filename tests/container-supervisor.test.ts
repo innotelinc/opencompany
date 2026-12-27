@@ -283,7 +283,10 @@ test("the container supervisor keeps the background group out when standby mode 
     /standby mode is off; starting the web server and the background group together[\s\S]*?await startBackground[\s\S]*?\};[\s\S]*?return;/,
   );
 
-  assert.notEqual(nonStandbyBlock, null);
+  assert.ok(nonStandbyBlock, "the non-standby path must be present");
+  if (!nonStandbyBlock) {
+    throw new Error("the non-standby path must be present");
+  }
   assert.doesNotMatch(nonStandbyBlock[0], /await waitForLease/);
 });
 

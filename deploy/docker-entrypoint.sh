@@ -27,6 +27,13 @@ npx tsx scripts/crewline-owner.ts
 # /site is synced by the `prestart` hook of `npm start` just below, so Next.js
 # starts listening after one publish instead of two. The publish is idempotent.
 
+# Rolling-update web-only standby mode: the supervisor starts web first, takes the
+# background_owner lease and only then starts the worker and schedulers. On SIGTERM
+# it stops the background group, releases the lease and exits.
+if [ "${OPENCOMPANY_STANDBY_MODE:-0}" = "1" ]; then
+  exec npx tsx scripts/container-supervisor.ts
+fi
+
 # Long-running helpers can exit on their own when something goes wrong. A small
 # supervisor restarts them, so the company does not silently lose its worker or
 # its backup scheduler while the web app keeps answering.
