@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenCompany public port forward (:3000 to the local application)
+Description=OpenCompany public port forward (:3000 to the local Traefik proxy)
 Documentation=https://github.com/innotelinc/opencompany/blob/main/docs/OPERATIONS.md
 After=network-online.target
 Wants=network-online.target
@@ -8,7 +8,7 @@ Wants=network-online.target
 Type=simple
 Environment=FORWARD_PORT=3000
 Environment=FORWARD_HOST=127.0.0.1
-Environment=FORWARD_TARGET_PORT=3001
+Environment=FORWARD_TARGET_PORT=80
 ExecStart=/usr/bin/env node /usr/local/bin/opencompany-forward.mjs
 Restart=always
 RestartSec=2

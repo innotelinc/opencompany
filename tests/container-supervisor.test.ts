@@ -252,10 +252,22 @@ test("the container supervisor renews the background lease and releases it on st
   assert.match(source, /releaseLease/);
   assert.ok(
     source.includes(
-      `UPDATE leases SET owner = NULL, expires_at = ?, updated_at = ? WHERE name = ?`,
+      `UPDATE leases SET expires_at = ?, updated_at = ? WHERE name = ? AND owner = ?`,
     ),
-    "the supervisor must write NULL owner for the background lease on release",
+    "the supervisor must expire its own background lease row on release (leases.owner is NOT NULL)",
   );
+  assert.doesNotMatch(
+    source,
+    /SET owner = NULL/,
+    "leases.owner is NOT NULL; release must not try to clear the owner",
+  );
+});
+
+test("the entrypoint runs the supervisor directly under node so SIGTERM reaches it", () => {
+  const entrypoint = read("deploy/docker-entrypoint.sh");
+
+  assert.match(entrypoint, /exec node --import tsx scripts\/container-supervisor\.ts/);
+  assert.doesNotMatch(entrypoint, /exec npx tsx scripts\/container-supervisor\.ts/);
 });
 
 test("the container supervisor starts web first and only starts the background group after it holds the lease in standby mode", () => {

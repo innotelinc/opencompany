@@ -31,7 +31,7 @@ npx tsx scripts/crewline-owner.ts
 # background_owner lease and only then starts the worker and schedulers. On SIGTERM
 # it stops the background group, releases the lease and exits.
 if [ "${OPENCOMPANY_STANDBY_MODE:-0}" = "1" ]; then
-  exec npx tsx scripts/container-supervisor.ts
+  exec node --import tsx scripts/container-supervisor.ts
 fi
 
 # Long-running helpers can exit on their own when something goes wrong. A small

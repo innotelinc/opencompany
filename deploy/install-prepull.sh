@@ -10,7 +10,7 @@
 # a quick no-op and the outage window is just the container start.
 #
 # Run as root on the host that runs the OpenCompany container (i1, where the local
-# forward targets 127.0.0.1:3001). Check first:
+# forward targets the local Traefik proxy on 127.0.0.1:80). Check first:
 #   docker ps --filter name=xhcfqbmdjqirmk04fe8bx2xk
 #
 #   bash deploy/install-prepull.sh

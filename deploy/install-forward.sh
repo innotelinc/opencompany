@@ -2,15 +2,21 @@
 #
 # Keep the public path alive when the application container is replaced.
 #
-# The public front proxies to this box on port 3000. On the live host (i1) the
-# OpenCompany container publishes port 3001, so this installs a plain TCP forward to
-# 127.0.0.1:3001 and the domain keeps working without touching DNS or the front proxy.
-# Set FORWARD_HOST when the application runs on another host.
+# The public front proxies to this box on port 3000. On the live host (i1) Coolify's
+# Traefik proxy listens on 127.0.0.1:80 and routes Host opencompany.innotel.site to
+# the OpenCompany container, so this installs a plain TCP forward to 127.0.0.1:80 and
+# the domain keeps working without touching DNS or the front proxy. Set FORWARD_HOST
+# when the proxy runs on another host; FORWARD_TARGET_PORT=3001 is the port-mapped
+# rollback in docs/ROLLING-UPDATES.md.
 #
 # Run once, as root, from a checkout of this repository:
 #
 #   bash deploy/install-forward.sh                      # defaults from the unit file
-#   FORWARD_HOST=127.0.0.1 FORWARD_TARGET_PORT=3001 bash deploy/install-forward.sh
+#   FORWARD_CHECK_HOST=opencompany.innotel.site bash deploy/install-forward.sh
+#   FORWARD_TARGET_PORT=3001 bash deploy/install-forward.sh   # port-mapped rollback
+#
+# Traefik routes by Host header, so set FORWARD_CHECK_HOST to the public host name
+# when the target is the proxy; the check then sends that Host header.
 #
 # The forward needs port 3000 free, so it is installed and started here, but the
 # local application is only stopped when --take-over is passed. Without it, this
@@ -73,9 +79,16 @@ fi
 
 # Environment=FORWARD_PORT=3000 has three fields; the port is the third.
 PORT="$(grep -m1 '^Environment=FORWARD_PORT=' "$UNIT" | cut -d= -f3)"
-if ! curl -fsS -m 5 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+if [ -n "${FORWARD_CHECK_HOST:-}" ]; then
+  CHECK_OK=0
+  curl -fsS -m 5 -H "Host: ${FORWARD_CHECK_HOST}" "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1 && CHECK_OK=1 || true
+else
+  CHECK_OK=0
+  curl -fsS -m 5 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1 && CHECK_OK=1 || true
+fi
+if [ "$CHECK_OK" != 1 ]; then
   echo "[forward] $SERVICE is running but :${PORT}/api/health does not answer" >&2
-  echo "[forward] check the application host and FORWARD_HOST/FORWARD_TARGET_PORT" >&2
+  echo "[forward] check FORWARD_HOST, FORWARD_TARGET_PORT and (behind Traefik) FORWARD_CHECK_HOST" >&2
   exit 1
 fi
 

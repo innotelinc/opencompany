@@ -211,6 +211,8 @@ const startBackground = async (): Promise<Child[]> => {
 
 const stopChild = async (child: Child): Promise<void> => {
   if (!child.started) {
+    // Still call stop() so a pending restart timer is cancelled.
+    await child.stop();
     return;
   }
   log("stopping %s", child.name);
@@ -219,26 +221,26 @@ const stopChild = async (child: Child): Promise<void> => {
 };
 
 const stopBackground = async (children: Child[]): Promise<void> => {
-  for (const child of children) {
-    await stopChild(child);
-  }
+  await Promise.all(children.map((child) => stopChild(child)));
 };
+
+// leases.owner is NOT NULL, so release by expiring the row. acquireLease takes an
+// expired row at once, whichever owner it names.
+const RELEASED_EXPIRES_AT = "1970-01-01T00:00:00.000Z";
 
 const releaseLease = (): void => {
   const db = getDb();
-  const row = db
-    .prepare("SELECT owner FROM leases WHERE name = ?")
-    .get(LEASE_NAME) as { owner: string } | undefined;
+  const result = db
+    .prepare(
+      `UPDATE leases SET expires_at = ?, updated_at = ? WHERE name = ? AND owner = ?`,
+    )
+    .run(RELEASED_EXPIRES_AT, nowIso(), LEASE_NAME, leaseIdentity());
 
-  if (!row || row.owner !== leaseIdentity()) {
-    return;
+  if (result.changes === 1) {
+    log("released the %s lease", LEASE_NAME);
+  } else {
+    log("did not release the %s lease; it is not owned by this container", LEASE_NAME);
   }
-
-  db.prepare(
-    `UPDATE leases SET owner = NULL, expires_at = ?, updated_at = ? WHERE name = ?`,
-  ).run(nowIso(), nowIso(), LEASE_NAME);
-
-  log("released the %s lease", LEASE_NAME);
 };
 
 const waitForLease = async (isStopping: () => boolean): Promise<boolean> => {
@@ -298,13 +300,27 @@ const run = async (): Promise<void> => {
   const shutdown = async (exitCode: number): Promise<void> => {
     if (exiting) return;
     exiting = true;
+    const describe = (error: unknown): string =>
+      error instanceof Error ? error.message : String(error);
     try {
       if (heldLease) {
-        await stopBackground(background);
-        releaseLease();
+        try {
+          await stopBackground(background);
+        } catch (error) {
+          log("failed to stop the background group: %s", describe(error));
+        }
+        try {
+          releaseLease();
+        } catch (error) {
+          log("failed to release the %s lease: %s", LEASE_NAME, describe(error));
+        }
         heldLease = false;
       }
-      await stopChild(web);
+      try {
+        await stopChild(web);
+      } catch (error) {
+        log("failed to stop web: %s", describe(error));
+      }
     } finally {
       log("container supervisor exiting");
       process.exit(exitCode);
