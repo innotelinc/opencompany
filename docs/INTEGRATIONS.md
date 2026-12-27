@@ -254,7 +254,11 @@ set, it reads the AthenIQ bridge snapshot, staff roster, bindings and bot models
 without repairing them, triggers one enabled AthenIQ staff routine through
 OpenMausBot, waits for its task, and requires an `atheniq.operation` activity
 event with a real bot report. The Build image workflow runs it before Coolify
-replaces the live container and again on the new container after deploy.
+replaces the live container and again on the new container after deploy. The
+pre-deploy gate is read-only and stays tolerant: when the AthenIQ snapshot or
+the OpenMausBot bot-model read fails with a 5xx or is unreachable, it logs that
+and lets the deploy continue; a linked bot on the wrong model or a missing
+binding still fails. The post-deploy smoke stays strict.
 The smoke check waits up to 30 minutes for its task to appear; creation plus
 completion share one 70-minute budget from the `routines.run_now` trigger, and
 the workflow smoke steps allow 80 minutes. The worker runs agent turns inside

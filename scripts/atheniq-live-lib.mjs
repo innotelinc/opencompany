@@ -186,19 +186,25 @@ export async function pollUntil(probe, { deadline, pollMs, sleep: sleepFn = slee
   return null;
 }
 
-/** Upstream failures that clear when the bridge or the institution API is back. */
-function isAtheniqUnavailableError(error) {
+/** Upstream failures that clear when the AthenIQ bridge or OpenMausBot is back. */
+function isUpstreamUnavailableError(error) {
   const message = error instanceof Error ? error.message : String(error);
-  return /(?:institution API|AthenIQ bridge) answered HTTP 5\d\d|Could not reach the AthenIQ bridge|fetch failed|timed out|ETIMEDOUT|ECONNREFUSED|ECONNRESET/i.test(
-    message,
+  return (
+    /(?:institution API|AthenIQ bridge|OpenMausBot)\s+(?:answered HTTP 5\d\d|reported an error)/i.test(message) ||
+    /Could not reach (?:the AthenIQ|the OpenMausBot harness|\S+\/api\/openmaus\/control)/i.test(message) ||
+    /(?:POST|GET) \/api\/openmaus\/control answered HTTP 5\d\d/i.test(message) ||
+    /fetch failed|timed out|aborted due to timeout|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND/i.test(
+      message,
+    )
   );
 }
 
 /**
  * Read-only checks: public health, bridge status, snapshot, staff roster and bot
- * models. With `allowUnavailableSnapshot` (the pre-deploy gate) an unreachable
- * AthenIQ snapshot is logged and skipped so an institution API outage does not
- * block a deployment; the staff routine preflight stays strict.
+ * models. With `allowUnavailableSnapshot` (the pre-deploy gate) an unavailable
+ * AthenIQ snapshot or OpenMausBot bot-model read (5xx or unreachable) is logged
+ * and skipped so an upstream outage does not block a deployment; the staff
+ * routine preflight stays strict.
  */
 export async function preflight(client, options = {}) {
   const log = options.log ?? console.log;
@@ -220,7 +226,7 @@ export async function preflight(client, options = {}) {
     assert.equal(atheniq.atheniq?.configured, true, "AthenIQ bridge status is configured");
     snapshot = atheniq.snapshot ?? null;
   } catch (error) {
-    if (!options.allowUnavailableSnapshot || !isAtheniqUnavailableError(error)) throw error;
+    if (!options.allowUnavailableSnapshot || !isUpstreamUnavailableError(error)) throw error;
     snapshotUnavailable = true;
     log(
       `AthenIQ snapshot is unavailable (${error instanceof Error ? error.message : String(error)}); ` +
@@ -233,7 +239,7 @@ export async function preflight(client, options = {}) {
     if (
       options.allowUnavailableSnapshot &&
       snapshotError &&
-      isAtheniqUnavailableError(new Error(snapshotError))
+      isUpstreamUnavailableError(new Error(snapshotError))
     ) {
       snapshotUnavailable = true;
       log(`AthenIQ snapshot is unavailable (${snapshotError}); continuing the deploy preflight without it.`);
@@ -261,11 +267,24 @@ export async function preflight(client, options = {}) {
       };
     });
 
-  const result = { staff, snapshotUnavailable };
+  const result = { staff, snapshotUnavailable, botModelsUnavailable: false };
   if (staff.length === 0) return result;
 
-  // Every active staff office must be linked to a bot on the live gateway model
-  const bots = (await client.control("openmaus.bots")).bots ?? [];
+  // Every active staff office must be linked to a bot on the live gateway model.
+  // An OpenMausBot outage (5xx or unreachable) is logged and skipped by the
+  // pre-deploy gate; a linked bot on the wrong model still fails.
+  let bots;
+  try {
+    bots = (await client.control("openmaus.bots")).bots ?? [];
+  } catch (error) {
+    if (!options.allowUnavailableSnapshot || !isUpstreamUnavailableError(error)) throw error;
+    result.botModelsUnavailable = true;
+    log(
+      `OpenMausBot bot models are unavailable (${error instanceof Error ? error.message : String(error)}); ` +
+        "continuing the deploy preflight without the bot model check.",
+    );
+    return result;
+  }
   const botsById = new Map(bots.map((bot) => [bot.id, bot]));
   for (const member of staff) {
     assert.ok(member.botId, `${member.name}: has a linked OpenMausBot bot`);

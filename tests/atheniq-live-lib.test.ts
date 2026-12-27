@@ -322,6 +322,49 @@ test("the routine preflight still fails when the AthenIQ institution API is unav
     await assert.rejects(preflight(client), /institution API answered HTTP 502/);
   }));
 
+test("the deploy preflight continues when the AthenIQ bridge itself answers 502", () =>
+  withMock(async (app) => {
+    const logs: string[] = [];
+    app.handlers["atheniq.status"] = () =>
+      json({ ok: false, error: "The AthenIQ bridge answered HTTP 502 for GET /atheniq." }, 500);
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    const result = (await preflight(client, {
+      allowUnavailableSnapshot: true,
+      log: (line: string) => logs.push(line),
+    })) as Rec;
+    assert.equal(result.snapshotUnavailable, true);
+    assert.equal(result.botModelsUnavailable, false);
+    assert.equal(result.staff.length, 2);
+    assert.ok(logs.some((line) => line.includes("The AthenIQ bridge answered HTTP 502 for GET /atheniq.")));
+  }));
+
+test("the deploy preflight continues when OpenMausBot answers 502 for the bot models", () =>
+  withMock(async (app) => {
+    const logs: string[] = [];
+    app.handlers["openmaus.bots"] = () =>
+      json(
+        {
+          ok: false,
+          error: "OpenMausBot answered 502 for GET /api/bots?messages=0: <html>502 Bad Gateway</html>",
+        },
+        500,
+      );
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    const result = (await preflight(client, {
+      allowUnavailableSnapshot: true,
+      log: (line: string) => logs.push(line),
+    })) as Rec;
+    assert.equal(result.botModelsUnavailable, true);
+    assert.equal(result.snapshotUnavailable, false);
+    assert.equal(result.staff.length, 2);
+    assert.ok(
+      logs.some(
+        (line) => line.includes("OpenMausBot bot models are unavailable") && line.includes("OpenMausBot answered 502"),
+      ),
+    );
+    await assert.rejects(preflight(client), /OpenMausBot answered 502/);
+  }));
+
 // ---------------------------------------------------------------------------
 // Run cycle
 // ---------------------------------------------------------------------------

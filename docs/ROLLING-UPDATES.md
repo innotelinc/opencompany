@@ -118,8 +118,52 @@ and remove the old container, pull, start the new one. The i1 forward retry
     out after 6 s on both probe loops (07:52:04 UTC), before the new container
     started. Two more 6 s probe stalls occurred after the deploy (07:55:06 and
     07:55:57 UTC) while the new container otherwise served normally. A follow-up
-    45 s probe at 08:06 UTC (26 requests) had 0 errors and max 0.31 s. The
-    cause of these stalls was not found; they remain open.
+    45 s probe at 08:06 UTC (26 requests) had 0 errors and max 0.31 s.
+11. Probe stall investigation (2026-12-27). The stalls have two separate
+    causes:
+    - Handover race: at 07:38:20 and 07:53:21 UTC one request went to the
+      removed old container while the new container answered other probes with
+      200 in the same seconds. At 07:53:20 the new container's AthenIQ
+      scheduler hit the same dead endpoint, got a Traefik 504 at 07:53:50
+      (NPM Edge logged the 504 for the `node` client), and logged
+      `Health preflight not ready yet; retrying in 5s`. A request that reaches
+      the dead endpoint hangs until the probe timeout (6 s) or the proxy
+      timeout (30 s). The 08:31 handover had no `/api/health` stall.
+    - Memory cap plus disk I/O: the container is limited to 512 MiB memory
+      (swap 1 GiB) and runs at the limit. In the 71 minutes after the container
+      started at 08:46:36 UTC its cgroup logged 1928 `max` events, swapped
+      about 268 MB and kept reclaiming page cache (`pgscan_direct` and
+      `pgsteal_direct` rising). On i1, `sda` was at 90–100% utilisation and
+      `%iowait` averaged 17.8 in the 07:50–08:00 window. The other stalls were
+      latency waves of about 10–20 s with answers of 0.5–4.9 s at the edges
+      and one 6 s timeout, in windows with heavy disk use:
+      - 07:51:57–07:52:16: inside the 132 s pre-pull run that downloaded and
+        extracted the `5fa579e` image (07:50:38–07:52:50).
+      - 07:55:00–07:55:17: during and just after an 11 s pre-pull run
+        (07:55:00–07:55:11) that pulled no new digest.
+      - 07:55:56–07:56:09: during the off-site backup cycle, whose local copy
+        of the 42 MB database took 10 s (07:55:52.6–07:56:02.4) and whose
+        upload then failed with `NoSuchBucket`.
+      - 08:26:58–08:27:08: during a backup cycle (copy 08:26:24–08:26:40, hash
+        and upload until 08:27:12) and an 18 s pre-pull run (08:26:45–08:27:03)
+        before the next deploy's container start. The worker kept logging ticks
+        through this stall.
+    - The backup scheduler retries every 15 minutes because the S3 bucket
+      answers HTTP 404 `NoSuchBucket`, and each retry copies the whole
+      database again. The 09:57 UTC cycle took 1.2 s for the copy.
+    - Live check: a 9 min probe (09:52:32–10:01:32 UTC) sent 1001 requests
+      direct to the container (`:3000` with the Host header) and 1001 through
+      Traefik: 0 errors, max 25 ms. The 09:57 backup cycle raised cgroup
+      reclaim and I/O pressure (`max` +135, 30 MB scanned, `io.pressure`
+      `avg10` 6.5%) but stalled no request. The memory cap and the backup
+      alone are therefore not enough; the stalls appear when a slow I/O burst
+      (image pull or extraction, slow backup copy) hits the memory-capped
+      container whose page cache and heap are already under reclaim.
+    - Recommended, not applied: raise the Coolify memory limit for the
+      application (for example to 1 GiB); fix the S3 bucket so off-site
+      cycles run daily instead of retrying every 15 min; and consider a slower
+      pre-pull interval or skipping the pre-pull while a deploy's pull is in
+      progress.
 
 ## Rollback
 

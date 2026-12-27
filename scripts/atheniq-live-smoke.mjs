@@ -16,8 +16,9 @@
  *
  * With ATHENIQ_SMOKE_PREFLIGHT_ONLY=1 it stops after the read-only preflight
  * (health, bridge snapshot, roster, bot models), which is the fast gate before
- * a deploy. An unavailable AthenIQ snapshot is logged and does not block that
- * gate; the full smoke still requires a working AthenIQ staff path.
+ * a deploy. An unavailable AthenIQ snapshot or OpenMausBot bot-model read is
+ * logged and does not block that gate; the full smoke still requires a working
+ * AthenIQ staff path.
  *
  * Required: OPENMAUS_CONTROL_TOKEN (same bearer as /api/openmaus/control).
  * Optional: OPENCOMPANY_URL, ATHENIQ_SMOKE_ROUTINE, ATHENIQ_SMOKE_TIMEOUT_MS,
@@ -61,7 +62,9 @@ if (!TOKEN) {
 async function main() {
   const client = createControlClient(BASE_URL, TOKEN);
   if (PREFLIGHT_ONLY) {
-    const { staff, snapshotUnavailable } = await preflightWithRetry(client, { allowUnavailableSnapshot: true });
+    const { staff, snapshotUnavailable, botModelsUnavailable } = await preflightWithRetry(client, {
+      allowUnavailableSnapshot: true,
+    });
     console.log(
       "AthenIQ live preflight passed: " +
         JSON.stringify({
@@ -69,6 +72,7 @@ async function main() {
           preflight: true,
           staff: staff.length,
           snapshotUnavailable: Boolean(snapshotUnavailable),
+          botModelsUnavailable: Boolean(botModelsUnavailable),
         }),
     );
     return;
