@@ -365,6 +365,69 @@ test("the deploy preflight continues when OpenMausBot answers 502 for the bot mo
     await assert.rejects(preflight(client), /OpenMausBot answered 502/);
   }));
 
+test("the deploy preflight still fails on a wrapped 4xx or a local control error", () =>
+  withMock(async (app) => {
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    const tolerant = { allowUnavailableSnapshot: true, log: () => {} };
+    app.handlers["atheniq.status"] = () =>
+      json({ ok: false, error: "The AthenIQ bridge answered HTTP 401 for GET /atheniq." }, 500);
+    await assert.rejects(
+      preflight(client, tolerant),
+      /The AthenIQ bridge answered HTTP 401/,
+    );
+    app.handlers["atheniq.status"] = () =>
+      json({
+        ok: true,
+        atheniq: { configured: true },
+        snapshot: { ok: true, configured: true, summary: { courses: 12, programs: 3 } },
+      });
+    app.handlers["openmaus.bots"] = () =>
+      json({ ok: false, error: "OpenMausBot answered 401 for GET /api/bots?messages=0: Unauthorized" }, 500);
+    await assert.rejects(preflight(client, tolerant), /OpenMausBot answered 401/);
+    app.handlers["openmaus.bots"] = () =>
+      json({ ok: false, error: "OpenMausBot is not configured. Set OPENMAUSBOT_URL to its harness address." }, 500);
+    await assert.rejects(preflight(client, tolerant), /OpenMausBot is not configured/);
+    app.handlers["openmaus.bots"] = () => json({ ok: false, error: "database is locked" }, 500);
+    await assert.rejects(preflight(client, tolerant), /database is locked/);
+  }));
+
+test("the deploy preflight still fails on a wrong bot model or a missing binding", () =>
+  withMock(async (app) => {
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    const tolerant = { allowUnavailableSnapshot: true, log: () => {} };
+    app.state.bots = [
+      { id: "bot_1", modelSelection: { instanceId: "retired", model: "auto/best-free" } },
+      { id: "bot_2", modelSelection: { ...LIVE_MODEL } },
+    ];
+    await assert.rejects(
+      preflight(client, tolerant),
+      /preflight: bot Provost uses the live gateway instance, got retired\/auto\/best-free/,
+    );
+    app.state.bots = [
+      { id: "bot_1", modelSelection: { ...LIVE_MODEL } },
+      { id: "bot_2", modelSelection: { ...LIVE_MODEL } },
+    ];
+    app.handlers["policies.list"] = () =>
+      json({ ok: true, policies: { "atheniq.staff": { staff: [{ employeeId: "emp_1", name: "Provost" }] } } });
+    await assert.rejects(preflight(client, tolerant), /Provost: has a linked OpenMausBot bot/);
+  }));
+
+test("the deploy preflight continues when a proxy answers 502 for the control route", () =>
+  withMock(async (app) => {
+    const logs: string[] = [];
+    app.handlers["openmaus.bots"] = () => ({
+      status: 502,
+      text: "<html><head><title>502 Bad Gateway</title></head><body>openresty</body></html>",
+    });
+    const client = createControlClient(app.url, "test-token", { maxTransientRetries: 0, retryDelayMs: 0 });
+    const result = (await preflight(client, {
+      allowUnavailableSnapshot: true,
+      log: (line: string) => logs.push(line),
+    })) as Rec;
+    assert.equal(result.botModelsUnavailable, true);
+    assert.ok(logs.some((line) => line.includes("/api/openmaus/control answered HTTP 502: no error message")));
+  }));
+
 // ---------------------------------------------------------------------------
 // Run cycle
 // ---------------------------------------------------------------------------

@@ -186,17 +186,35 @@ export async function pollUntil(probe, { deadline, pollMs, sleep: sleepFn = slee
   return null;
 }
 
+/** An upstream 5xx or unreachable error text (not a 4xx and not a local error). */
+function isUpstreamUnavailableMessage(message) {
+  if (/(?:institution API|AthenIQ bridge|OpenMausBot)\s+(?:answered (?:HTTP )?5\d\d|reported an error)/i.test(message)) {
+    return true;
+  }
+  if (/Could not reach (?:the AthenIQ|the institution API|the OpenMausBot harness|\S+\/api\/openmaus\/control)/i.test(message)) {
+    return true;
+  }
+  if (/\b(?:answered|HTTP)\s+4\d\d\b/i.test(message)) return false;
+  return /fetch failed|timed out|aborted due to timeout|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND/i.test(
+    message,
+  );
+}
+
 /** Upstream failures that clear when the AthenIQ bridge or OpenMausBot is back. */
 function isUpstreamUnavailableError(error) {
   const message = error instanceof Error ? error.message : String(error);
-  return (
-    /(?:institution API|AthenIQ bridge|OpenMausBot)\s+(?:answered HTTP 5\d\d|reported an error)/i.test(message) ||
-    /Could not reach (?:the AthenIQ|the OpenMausBot harness|\S+\/api\/openmaus\/control)/i.test(message) ||
-    /(?:POST|GET) \/api\/openmaus\/control answered HTTP 5\d\d/i.test(message) ||
-    /fetch failed|timed out|aborted due to timeout|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ENOTFOUND/i.test(
-      message,
-    )
-  );
+  // The control route answers HTTP 500 for every action error and puts the
+  // action's error text in the body, so a wrapped 4xx (wrong token, bad
+  // request) or a local error also arrives as a control 500. Judge the action
+  // error text, not the wrapper status.
+  const wrapper = /^(?:POST|GET) \/api\/openmaus\/control answered HTTP (\d{3}): ([\s\S]*)$/.exec(message);
+  if (!wrapper) return isUpstreamUnavailableMessage(message);
+  const [, status, detail] = wrapper;
+  if (status === "500") {
+    return detail === "no error message" || isUpstreamUnavailableMessage(detail);
+  }
+  // A gateway error from the proxy (Traefik/NPM) carries an HTML body, not JSON.
+  return /^(?:502|503|504)$/.test(status) && detail === "no error message";
 }
 
 /**
