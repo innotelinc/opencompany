@@ -167,6 +167,15 @@ test("the sign-in returns to the hostname the browser used", () => {
   assert.equal(originFromHeaders(new Headers({ host: "openco.innotel.tech:8443" })), "https://openco.innotel.tech:8443");
 });
 
+test("a proxy that rewrites the forwarded proto to http cannot downgrade a public origin", () => {
+  const headers = new Headers({
+    host: "192.168.1.52:3001",
+    "x-forwarded-host": "opencompany.innotel.site",
+    "x-forwarded-proto": "http",
+  });
+  assert.equal(originFromHeaders(headers), "https://opencompany.innotel.site");
+});
+
 test("the forwarded name wins over the internal one behind a proxy", () => {
   const headers = new Headers({
     host: "192.168.1.52:3001",

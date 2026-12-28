@@ -538,6 +538,11 @@ export function deleteGoal(companyId: string, id: string): void {
   });
 }
 
+/** Project names compare without surrounding space or case; the same holds in the database index. */
+export function normalizeProjectName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 export function createProject(input: {
   companyId: string;
   goalId: string | null;
@@ -545,14 +550,35 @@ export function createProject(input: {
   description: string;
   managerId: string | null;
 }): Project {
+  const db = getDb();
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const findExisting = () =>
+    db
+      .prepare(
+        "SELECT id FROM projects WHERE company_id = ? AND lower(trim(name)) = ? ORDER BY created_at ASC LIMIT 1",
+      )
+      .get(input.companyId, name.toLowerCase()) as { id: string } | undefined;
+
+  // A plan can be run again and again for the same objective. One company keeps
+  // one project per name instead of a new duplicate row on every run.
+  const existing = findExisting();
+  if (existing) return getProject(input.companyId, existing.id)!;
+
   const id = newId("proj");
   const now = nowIso();
-  getDb()
-    .prepare(
+  try {
+    db.prepare(
       `INSERT INTO projects (id, company_id, goal_id, name, description, status, manager_id, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?)`,
-    )
-    .run(id, input.companyId, input.goalId, input.name, input.description, "active", input.managerId, now, now);
+    ).run(id, input.companyId, input.goalId, name, input.description, "active", input.managerId, now, now);
+  } catch (error) {
+    // The unique index also blocks a race between two workers creating the same project.
+    if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
+      const raced = findExisting();
+      if (raced) return getProject(input.companyId, raced.id)!;
+    }
+    throw error;
+  }
   return getProject(input.companyId, id)!;
 }
 

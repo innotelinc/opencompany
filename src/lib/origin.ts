@@ -10,15 +10,21 @@ import { getConfig } from "@/lib/config";
  * browser used in the forwarded headers; a loopback, private or bare service name means
  * there is no proxy in front of this request (local development, or a direct container
  * call), and the configured public URL is then the only sensible answer.
+ *
+ * Public names are served over TLS at the edge. An inner proxy that does not trust the
+ * edge (for example Coolify's Traefik behind the NPM edge) rewrites
+ * X-Forwarded-Proto to http, so a rejected proto is treated as no proto, and a
+ * public origin is never downgraded to http: single sign-on registers https redirect
+ * URIs with the identity provider.
  */
 export function originFromHeaders(headers: Headers): string | null {
   const host = (headers.get("x-forwarded-host") ?? headers.get("host") ?? "").split(",")[0]?.trim();
   if (!host) return null;
-  const proto = (headers.get("x-forwarded-proto") ?? "").split(",")[0]?.trim() || "https";
-  if (proto !== "https" && proto !== "http") return null;
+  const forwardedProto = (headers.get("x-forwarded-proto") ?? "").split(",")[0]?.trim().toLowerCase();
+  if (forwardedProto && forwardedProto !== "https" && forwardedProto !== "http") return null;
   const hostname = host.replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
   if (!hostname || isPrivateHostname(hostname)) return null;
-  return `${proto}://${host}`;
+  return `https://${host}`;
 }
 
 function isPrivateHostname(hostname: string): boolean {
